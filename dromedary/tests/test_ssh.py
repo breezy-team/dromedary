@@ -23,6 +23,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from dromedary import ssh
 from dromedary import tests as features
 from dromedary._transport_rs import sftp as _sftp_rs
 from dromedary._transport_rs import ssh as _ssh_rs
@@ -158,4 +159,31 @@ class TestRusshHostKeys(unittest.TestCase):
                 "Permission denied (os error 13)",
             ],
             cm.output,
+        )
+
+
+class TestAuthenticationFailureHints(unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        # Isolate the hook callback list for the duration of the test.
+        self._saved = list(ssh.hooks["authentication_failure_hint"]._callbacks)
+        ssh.hooks["authentication_failure_hint"]._callbacks = []
+        self.addCleanup(self._restore)
+
+    def _restore(self):
+        ssh.hooks["authentication_failure_hint"]._callbacks = self._saved
+
+    def test_no_hooks(self):
+        self.assertEqual("", ssh._authentication_failure_hints("example.com"))
+
+    def test_combines_hints_for_host(self):
+        for callback, name in [
+            (lambda host: "First hint for " + host, "first"),
+            (lambda host: None, "skip"),
+            (lambda host: "Second hint for " + host, "second"),
+        ]:
+            ssh.hooks.install_named_hook("authentication_failure_hint", callback, name)
+        self.assertEqual(
+            "\nFirst hint for example.com\nSecond hint for example.com",
+            ssh._authentication_failure_hints("example.com"),
         )
