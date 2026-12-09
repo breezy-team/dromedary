@@ -34,7 +34,12 @@ import paramiko
 from dromedary import _bedding, _config, _ui
 from dromedary.errors import TransportError
 from dromedary.osutils import pathjoin
-from dromedary.ssh import SFTPClientProtocol, SSHConnection, SSHVendor
+from dromedary.ssh import (
+    SFTPClientProtocol,
+    SSHConnection,
+    SSHVendor,
+    _authentication_failure_hints,
+)
 
 logger = logging.getLogger("dromedary.ssh.paramiko")
 
@@ -122,7 +127,8 @@ def _paramiko_auth(
     ):
         raise ConnectionError(
             "Unable to authenticate to SSH host as"
-            f"\n  {username}@{host}\nsupported auth types: {supported_auth_types}"
+            f"\n  {username}@{host}\nsupported auth types: "
+            f"{supported_auth_types}{_authentication_failure_hints(host)}"
         )
 
     if password:
@@ -140,11 +146,14 @@ def _paramiko_auth(
             paramiko_transport.auth_password(username, password)
         except paramiko.SSHException as e:
             raise ConnectionError(
-                f"Unable to authenticate to SSH host as\n  {username}@{host}\n", e
+                f"Unable to authenticate to SSH host as\n  {username}@{host}\n"
+                f"{_authentication_failure_hints(host)}",
+                e,
             ) from e
     else:
         raise ConnectionError(
             f"Unable to authenticate to SSH host as  {username}@{host}"
+            f"{_authentication_failure_hints(host)}"
         )
 
 
