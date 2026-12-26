@@ -1,6 +1,7 @@
 use crate::{map_transport_err_to_py_err, Transport};
 use dromedary::pathfilter::FilterFunc;
 use dromedary::pyo3::PyTransport;
+use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::prelude::*;
 use std::sync::Arc;
 
@@ -57,6 +58,10 @@ pub(crate) struct PathFilteringTransport {
 
 #[pymethods]
 impl PathFilteringTransport {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.server)
+    }
+
     #[new]
     fn new(py: Python, server: Py<PyAny>, base: String) -> PyResult<PyClassInitializer<Self>> {
         let rust = build_rust_transport(py, &server, &base)?;

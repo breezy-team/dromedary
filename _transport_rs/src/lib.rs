@@ -2,6 +2,7 @@ use ::log::debug;
 use dromedary::lock::{FileLock, Lock as LockTrait, LockError};
 use dromedary::{Error, ReadStream, Transport as TransportTrait, WriteStream};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
+use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::import_exception;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyIterator, PyList, PyType};
@@ -236,6 +237,10 @@ pub(crate) struct TransportDecorator {
 
 #[pymethods]
 impl TransportDecorator {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.decorated)
+    }
+
     #[getter]
     fn _decorated(&self, py: Python) -> Py<PyAny> {
         self.decorated.clone_ref(py)
@@ -534,6 +539,18 @@ impl Transport {
 
 #[pymethods]
 impl Transport {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        let mut transport: &dyn TransportTrait = self.0.as_ref();
+        while let Some(decorated) = transport.decorated() {
+            transport = decorated;
+        }
+        let transport: &dyn std::any::Any = transport;
+        match transport.downcast_ref::<dromedary::pyo3::PyTransport>() {
+            Some(transport) => visit.call(transport.as_pyobject()),
+            None => Ok(()),
+        }
+    }
+
     fn external_url(slf: PyRef<Self>, py: Python) -> PyResult<String> {
         match slf.0.external_url() {
             Ok(url) => Ok(url.to_string()),

@@ -85,6 +85,10 @@ impl std::fmt::Debug for PathFilteringTransport {
 }
 
 impl Transport for PathFilteringTransport {
+    fn decorated(&self) -> Option<&(dyn Transport + Send + Sync)> {
+        Some(self.backing.as_ref())
+    }
+
     fn external_url(&self) -> Result<Url> {
         self.backing.external_url()
     }
