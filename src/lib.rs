@@ -116,11 +116,17 @@ pub fn map_io_err_to_transport_err(err: std::io::Error, path: Option<&str>) -> E
         std::io::ErrorKind::PermissionDenied => {
             Error::PermissionDenied(path.map(|p| p.to_string()))
         }
-        // use of unstable library feature 'io_error_more'
-        // https://github.com/rust-lang/rust/issues/86442
-        //
-        // std::io::ErrorKind::NotADirectoryError => Error::NotADirectoryError(None),
-        // std::io::ErrorKind::IsADirectoryError => Error::IsADirectoryError(None),
+        // These ErrorKind variants have been stable since Rust 1.83.
+        // Match them on the kind first: some callers (for example
+        // tempfile::Builder::tempfile_in) wrap the original error with a
+        // path, which drops raw_os_error, so the raw_os_error match below
+        // would fall through to Error::Io and surface as a bare Python
+        // NotADirectoryError.
+        std::io::ErrorKind::NotADirectory => Error::NotADirectoryError(path.map(|p| p.to_string())),
+        std::io::ErrorKind::IsADirectory => Error::IsADirectoryError(path.map(|p| p.to_string())),
+        std::io::ErrorKind::DirectoryNotEmpty => {
+            Error::DirectoryNotEmptyError(path.map(|p| p.to_string()))
+        }
         _ => {
             #[cfg(unix)]
             {
@@ -890,3 +896,35 @@ pub mod filelock;
 pub mod lock;
 
 pub mod urlutils;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_map_io_err_not_a_directory_without_raw_os_error() {
+        let err = std::io::Error::new(std::io::ErrorKind::NotADirectory, "wrapped");
+        assert!(matches!(
+            map_io_err_to_transport_err(err, Some("a/b")),
+            Error::NotADirectoryError(Some(ref p)) if p == "a/b"
+        ));
+    }
+
+    #[test]
+    fn test_map_io_err_is_a_directory_without_raw_os_error() {
+        let err = std::io::Error::new(std::io::ErrorKind::IsADirectory, "wrapped");
+        assert!(matches!(
+            map_io_err_to_transport_err(err, Some("a")),
+            Error::IsADirectoryError(Some(ref p)) if p == "a"
+        ));
+    }
+
+    #[test]
+    fn test_map_io_err_directory_not_empty_without_raw_os_error() {
+        let err = std::io::Error::new(std::io::ErrorKind::DirectoryNotEmpty, "wrapped");
+        assert!(matches!(
+            map_io_err_to_transport_err(err, Some("d")),
+            Error::DirectoryNotEmptyError(Some(ref p)) if p == "d"
+        ));
+    }
+}
