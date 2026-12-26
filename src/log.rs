@@ -109,6 +109,10 @@ pub const LOGGED_METHODS: &[&str] = &[
 ];
 
 impl Transport for LogTransport {
+    fn decorated(&self) -> Option<&(dyn Transport + Send + Sync)> {
+        Some(self.inner.as_ref())
+    }
+
     crate::fwd_external_url!(inner);
     crate::fwd_can_roundtrip_unix_modebits!(inner);
     crate::fwd_is_readonly!(inner);
