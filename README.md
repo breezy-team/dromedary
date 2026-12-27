@@ -44,7 +44,7 @@ content = transport.get("filename").read()
 
 ## Requirements
 
-- Python 3.8+
+- Python 3.11+
 
 Optional dependencies:
 - paramiko (for SFTP support)
