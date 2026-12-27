@@ -76,6 +76,10 @@ pub(crate) struct ReadvIter {
 
 #[pymethods]
 impl ReadvIter {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.parent)
+    }
+
     fn __iter__(slf: PyRef<Self>) -> PyRef<Self> {
         slf
     }

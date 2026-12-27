@@ -37,7 +37,9 @@ Some properties are common to all kinds:
   InvalidHttpResponse.
 """
 
+import gc
 import http.client as http_client
+import weakref
 from io import BytesIO
 
 parse_headers = http_client.parse_headers
@@ -434,6 +436,27 @@ class TestRangeFileVarious(tests.TestCase):
         nok("bytes xx-12/zzz")
         nok("bytes 11-yy/zzz")
         nok("bytes10-2/3")
+
+
+class TestCyclesCollected(tests.TestCase):
+    """Response files must not keep reference cycles through them alive."""
+
+    def assertCycleCollected(self, cls):
+        class InFile(BytesIO):
+            pass
+
+        infile = InFile(b"abc")
+        infile.wrapper = cls("cycle", infile)
+        ref = weakref.ref(infile)
+        del infile
+        gc.collect()
+        self.assertIsNone(ref())
+
+    def test_response_file(self):
+        self.assertCycleCollected(response.ResponseFile)
+
+    def test_range_file(self):
+        self.assertCycleCollected(response.RangeFile)
 
 
 class TestExitKeywordArguments(tests.TestCase):
