@@ -255,6 +255,11 @@ pub trait ReadStream: Read + Seek {}
 /// `dyn Any` and downcast to the concrete type, e.g. to get at the Python
 /// object behind a `PyTransport`.
 pub trait Transport: std::any::Any + std::fmt::Debug + Send + Sync {
+    /// The transport this one wraps, if it is a decorator.
+    fn decorated(&self) -> Option<&(dyn Transport + Send + Sync)> {
+        None
+    }
+
     /// Return a URL for self that can be given to an external process.
     ///
     /// There is no guarantee that the URL can be accessed from a different

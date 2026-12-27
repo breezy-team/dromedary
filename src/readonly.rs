@@ -32,6 +32,10 @@ fn not_possible() -> Error {
 }
 
 impl Transport for ReadonlyTransport {
+    fn decorated(&self) -> Option<&(dyn Transport + Send + Sync)> {
+        Some(self.decorated.as_ref())
+    }
+
     fn external_url(&self) -> Result<Url> {
         self.decorated.external_url()
     }

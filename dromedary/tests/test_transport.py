@@ -16,23 +16,29 @@
 
 
 import errno
+import gc
 import os
 import subprocess
 import sys
 import threading
+import weakref
 from io import BytesIO
 
 import dromedary as transport
 from dromedary import (
+    brokenrename,
     chroot,
     errors,
     fakenfs,
+    fakevfat,
     local,
+    log,
     memory,
     osutils,
     pathfilter,
     readonly,
     tests,
+    unlistable,
     urlutils,
 )
 from dromedary import tests as features
@@ -1268,3 +1274,67 @@ class TestKind(tests.TestCaseWithTransport):
                 self.assertEqual("socket", file_kind("socket"))
             finally:
                 os.remove("socket")
+
+
+class TestCyclesCollected(tests.TestCase):
+    """Wrappers must not keep reference cycles through them alive."""
+
+    def assertCycleCollected(self, wrap):
+        owner = memory.MemoryTransport()
+        owner.wrapper = wrap(owner)
+        ref = weakref.ref(owner)
+        del owner
+        gc.collect()
+        self.assertIsNone(ref())
+
+    def test_brokenrename(self):
+        self.assertCycleCollected(
+            lambda owner: brokenrename.BrokenRenameTransportDecorator(
+                "brokenrename+memory:///", owner
+            )
+        )
+
+    def test_fakenfs(self):
+        self.assertCycleCollected(
+            lambda owner: fakenfs.FakeNFSTransportDecorator("fakenfs+memory:///", owner)
+        )
+
+    def test_fakevfat(self):
+        self.assertCycleCollected(
+            lambda owner: fakevfat.FakeVFATTransportDecorator("vfat+memory:///", owner)
+        )
+
+    def test_log(self):
+        self.assertCycleCollected(
+            lambda owner: log.TransportLogDecorator("log+memory:///", owner)
+        )
+
+    def test_readonly(self):
+        self.assertCycleCollected(
+            lambda owner: readonly.ReadonlyTransportDecorator(
+                "readonly+memory:///", owner
+            )
+        )
+
+    def test_unlistable(self):
+        self.assertCycleCollected(
+            lambda owner: unlistable.UnlistableTransportDecorator(
+                "unlistable+memory:///", owner
+            )
+        )
+
+    def test_nested(self):
+        self.assertCycleCollected(
+            lambda owner: readonly.ReadonlyTransportDecorator(
+                "readonly+vfat+memory:///",
+                fakevfat.FakeVFATTransportDecorator("vfat+memory:///", owner),
+            )
+        )
+
+    def test_chroot(self):
+        def wrap(owner):
+            server = chroot.ChrootServer(owner)
+            server.scheme = "chroot-test:///"
+            return chroot.ChrootTransport(server, server.scheme)
+
+        self.assertCycleCollected(wrap)

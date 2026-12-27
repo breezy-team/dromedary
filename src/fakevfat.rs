@@ -34,6 +34,10 @@ impl std::fmt::Debug for FakeVfatTransport {
 }
 
 impl Transport for FakeVfatTransport {
+    fn decorated(&self) -> Option<&(dyn Transport + Send + Sync)> {
+        Some(self.inner.as_ref())
+    }
+
     crate::fwd_external_url!(inner);
     crate::fwd_is_readonly!(inner);
     crate::fwd_listable!(inner);
