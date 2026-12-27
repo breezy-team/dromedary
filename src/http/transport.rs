@@ -1787,7 +1787,10 @@ mod tests {
         assert_eq!("http://example.com/a/", same.base().as_str());
         // A file-shaped URL still turns into a directory base, because
         // HttpTransport::clone normalises the new base to end in `/`.
-        let file_like = t.reuse_for("http://example.com/thing.txt").unwrap().unwrap();
+        let file_like = t
+            .reuse_for("http://example.com/thing.txt")
+            .unwrap()
+            .unwrap();
         assert_eq!("http://example.com/thing.txt/", file_like.base().as_str());
         for other in [
             "http://other.com/a/",
