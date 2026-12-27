@@ -17,9 +17,9 @@
 
 """Version information for dromedary."""
 
-__version__ = "0.1.11"
+__version__ = "0.1.12"
 
-version_info = (0, 1, 11, "final", 0)
+version_info = (0, 1, 12, "final", 0)
 
 
 def _format_version_tuple(version_info: tuple) -> str:
