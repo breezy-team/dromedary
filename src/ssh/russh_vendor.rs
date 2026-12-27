@@ -666,9 +666,9 @@ j95cboMxAmoNT9OzGxexAAAAAAECAwQF
         async fn auth_publickey(
             &mut self,
             _user: &str,
-            key: &russh::keys::PublicKey,
+            key: russh::server::VerifiedPublicKey<'_>,
         ) -> Result<Auth, Self::Error> {
-            if key.key_data() == public_key(CLIENT_KEY_PUB).key_data() {
+            if key.public_key.key_data() == public_key(CLIENT_KEY_PUB).key_data() {
                 Ok(Auth::Accept)
             } else {
                 Ok(Auth::reject())
