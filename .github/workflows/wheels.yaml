@@ -46,7 +46,7 @@ jobs:
       - name: Output build identifiers
         id: json-identifiers
         run: |
-          echo "linux=$(echo -n '${{ steps.select-build-identifiers.outputs.linux }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "ubuntu-latest", "build-identifier": .}]')" >> $GITHUB_OUTPUT
+          echo "linux=$(echo -n '${{ steps.select-build-identifiers.outputs.linux }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: (if endswith("aarch64") then "ubuntu-24.04-arm" else "ubuntu-latest" end), "build-identifier": .}]')" >> $GITHUB_OUTPUT
           echo "macos=$(echo -n '${{ steps.select-build-identifiers.outputs.macos }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "macos-latest", "build-identifier": .}]')" >> $GITHUB_OUTPUT
           echo "windows=$(echo -n '${{ steps.select-build-identifiers.outputs.windows }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "windows-latest", "build-identifier": .}]')" >> $GITHUB_OUTPUT
       - name: Merge build identifiers
@@ -68,7 +68,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: set up rust
-        if: matrix.os != 'ubuntu'
+        if: runner.os != 'Linux'
         uses: actions-rs/toolchain@v1
         with:
           profile: minimal
@@ -78,9 +78,6 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install setuptools wheel 'cibuildwheel>=3.0'
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-        if: "matrix.os == 'ubuntu-latest'"
       - name: Build wheels
         run: python -m cibuildwheel --only "${{ matrix.build-identifier }}" --output-dir wheelhouse
         env:
