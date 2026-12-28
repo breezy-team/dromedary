@@ -207,6 +207,11 @@ impl<F: InFile> ResponseFile<F> {
         Ok(())
     }
 
+    /// The underlying input.
+    pub fn file(&self) -> &F {
+        &self.file
+    }
+
     /// Borrow the wrapped path (useful for subclasses built on top).
     pub fn path(&self) -> &str {
         &self.path
@@ -409,6 +414,11 @@ impl<F: InFile> RangeFile<F> {
 
     pub fn tell(&self) -> u64 {
         self.inner.pos
+    }
+
+    /// The underlying input.
+    pub fn file(&self) -> &F {
+        self.inner.file()
     }
 
     pub fn path(&self) -> &str {

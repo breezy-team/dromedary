@@ -1338,3 +1338,10 @@ class TestCyclesCollected(tests.TestCase):
             return chroot.ChrootTransport(server, server.scheme)
 
         self.assertCycleCollected(wrap)
+
+    def test_readv_iterator(self):
+        def wrap(owner):
+            owner.put_bytes("a", b"abc")
+            return owner.readv("a", [(0, 1), (2, 1)])
+
+        self.assertCycleCollected(wrap)

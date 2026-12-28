@@ -12,6 +12,7 @@
 use std::io;
 
 use pyo3::exceptions::PyTypeError;
+use pyo3::gc::{PyTraverseError, PyVisit};
 use pyo3::import_exception;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -145,6 +146,10 @@ pub(crate) struct ResponseFile {
 
 #[pymethods]
 impl ResponseFile {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.inner.file().obj)
+    }
+
     #[new]
     fn new(path: String, infile: Py<PyAny>) -> Self {
         Self {
@@ -240,6 +245,10 @@ pub(crate) struct RangeFile {
 
 #[pymethods]
 impl RangeFile {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.inner.file().obj)
+    }
+
     #[new]
     fn new(path: String, infile: Py<PyAny>) -> Self {
         Self {

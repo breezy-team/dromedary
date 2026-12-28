@@ -57,18 +57,19 @@ type BoxedReadv = Box<dyn Iterator<Item = dromedary::ReadvItem> + Send>;
 /// thread and needs the GIL to serve requests.
 #[pyclass]
 pub(crate) struct ReadvIter {
+    /// The Rust iterator. `Option` so `__next__` can hand out the
+    /// final `None` cleanly and drop the iterator early if a
+    /// caller leaks the iterator pyclass. `Mutex` because PyO3's
+    /// `#[pymethods]` takes `&self`, but iterator advancement
+    /// needs mutation. Declared before `parent` so that it is dropped
+    /// first.
+    iter: Mutex<Option<BoxedReadv>>,
     /// Keeps the underlying Transport (and therefore the `dyn
     /// TransportTrait` + client state the iterator closed over)
     /// alive for as long as the iterator is live. Python holds a
     /// strong reference via this `Py`.
     #[allow(dead_code)]
     parent: Py<Transport>,
-    /// The Rust iterator. `Option` so `__next__` can hand out the
-    /// final `None` cleanly and drop the iterator early if a
-    /// caller leaks the iterator pyclass. `Mutex` because PyO3's
-    /// `#[pymethods]` takes `&self`, but iterator advancement
-    /// needs mutation.
-    iter: Mutex<Option<BoxedReadv>>,
     /// Path string used for error-mapping; carried alongside the
     /// iterator for easy access on `__next__`'s Err path.
     path: String,
@@ -76,6 +77,10 @@ pub(crate) struct ReadvIter {
 
 #[pymethods]
 impl ReadvIter {
+    fn __traverse__(&self, visit: PyVisit<'_>) -> Result<(), PyTraverseError> {
+        visit.call(&self.parent)
+    }
+
     fn __iter__(slf: PyRef<Self>) -> PyRef<Self> {
         slf
     }
