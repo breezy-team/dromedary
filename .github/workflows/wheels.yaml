@@ -37,7 +37,8 @@ jobs:
           if [[ "$GITHUB_REF" = "refs/heads/main" ]] || [[ "$GITHUB_REF" = "refs/heads/master" ]] || [[ "$GITHUB_REF" = "refs/tags/"* ]]; then
             echo 'linux=${{ steps.all-build-identifiers.outputs.linux }}' >> $GITHUB_OUTPUT
             echo 'windows=${{ steps.all-build-identifiers.outputs.windows }}' >> $GITHUB_OUTPUT
-            echo 'macos=${{ steps.all-build-identifiers.outputs.macos }}' >> $GITHUB_OUTPUT
+            # macOS runners are scarce, so build all of those wheels in one job.
+            echo 'macos=macosx' >> $GITHUB_OUTPUT
           else
             echo "linux=$(echo -n '${{ steps.all-build-identifiers.outputs.linux }}' | awk '{print $NF}')" >> $GITHUB_OUTPUT
             echo "macos=$(echo -n '${{ steps.all-build-identifiers.outputs.macos }}' | awk '{print $NF}')" >> $GITHUB_OUTPUT
@@ -46,8 +47,8 @@ jobs:
       - name: Output build identifiers
         id: json-identifiers
         run: |
-          echo "linux=$(echo -n '${{ steps.select-build-identifiers.outputs.linux }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "ubuntu-latest", "build-identifier": .}]')" >> $GITHUB_OUTPUT
-          echo "macos=$(echo -n '${{ steps.select-build-identifiers.outputs.macos }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "macos-latest", "build-identifier": .}]')" >> $GITHUB_OUTPUT
+          echo "linux=$(echo -n '${{ steps.select-build-identifiers.outputs.linux }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: (if endswith("aarch64") then "ubuntu-24.04-arm" else "ubuntu-latest" end), "build-identifier": .}]')" >> $GITHUB_OUTPUT
+          echo "macos=$(echo -n '${{ steps.select-build-identifiers.outputs.macos }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "macos-15-intel", "build-identifier": .}]')" >> $GITHUB_OUTPUT
           echo "windows=$(echo -n '${{ steps.select-build-identifiers.outputs.windows }}' | jq -R -s -c 'split(" ") | map(select(length > 0)) | [.[] | {os: "windows-latest", "build-identifier": .}]')" >> $GITHUB_OUTPUT
       - name: Merge build identifiers
         id: merged-identifiers
@@ -68,7 +69,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: set up rust
-        if: matrix.os != 'ubuntu'
+        if: runner.os != 'Linux'
         uses: actions-rs/toolchain@v1
         with:
           profile: minimal
@@ -78,12 +79,10 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install setuptools wheel 'cibuildwheel>=3.0'
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v4
-        if: "matrix.os == 'ubuntu-latest'"
       - name: Build wheels
-        run: python -m cibuildwheel --only "${{ matrix.build-identifier }}" --output-dir wheelhouse
+        run: python -m cibuildwheel --output-dir wheelhouse
         env:
+          CIBW_BUILD: "*${{ matrix.build-identifier }}*"
           CIBW_ENVIRONMENT: 'PATH="$HOME/.cargo/bin:$PATH" PYO3_USE_ABI3_FORWARD_COMPATIBILITY="1" MACOSX_DEPLOYMENT_TARGET="10.15"'
           # reqwest's native-tls backend links against system OpenSSL on
           # Linux. The pypa manylinux/musllinux/cross-arch images don't
@@ -113,7 +112,7 @@ jobs:
           CIBW_BEFORE_BUILD_MACOS: >
             pip install -U setuptools-rust &&
             curl https://sh.rustup.rs -sSf | sh -s -- --default-toolchain=stable --profile=minimal -y &&
-            rustup target add x86_64-apple-darwin &&
+            rustup target add aarch64-apple-darwin &&
             rustup show
       - name: Upload wheels
         uses: actions/upload-artifact@v7
