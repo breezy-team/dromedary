@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 from catalogus import registry
 
 from dromedary import _bedding as bedding
-from dromedary import _config, _ui, errors
+from dromedary import _config, _hooks, _ui, errors
 from dromedary.errors import SocketConnectionError
 from dromedary.osutils import pathjoin
 
@@ -38,6 +38,43 @@ from .._transport_rs import sftp as _sftp_rs
 from .._transport_rs import ssh as _ssh_rs
 
 logger = logging.getLogger("dromedary.ssh")
+
+
+class SSHHooks(_hooks.Hooks):
+    """Mapping of hook names to registered callbacks for SSH hooks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        # Attributes consulted by breezy's lazy-hook machinery
+        # (breezy.hooks.install_lazy_named_hook / _lazy_hooks).
+        self._module = "dromedary.ssh"
+        self._member_name = "hooks"
+        self.add_hook(
+            "authentication_failure_hint",
+            "Called on the client when Paramiko SSH authentication fails. "
+            "The callback receives the SSH hostname and returns a hint "
+            "string without a leading newline, or None if it has no hint.",
+            (0, 1, 8),
+        )
+        self["authentication_failure_hint"].lazy_key = (
+            self._module,
+            self._member_name,
+            "authentication_failure_hint",
+        )
+
+
+hooks = SSHHooks()
+
+
+def _authentication_failure_hints(host: str) -> str:
+    """Collect hints from the ``authentication_failure_hint`` hook callbacks."""
+    hints = []
+    for callback in hooks["authentication_failure_hint"]:
+        hint = callback(host)
+        if hint:
+            hints.append("\n" + hint)
+    return "".join(hints)
+
 
 SFTPClient = _sftp_rs.SFTPClient
 
