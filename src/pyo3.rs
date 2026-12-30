@@ -130,6 +130,9 @@ pub fn map_transport_err_to_py_err(
         Error::PathNotChild => {
             PathNotChild::new_err((p.map(|p| p.to_string()).unwrap_or_default(), "".to_string()))
         }
+        Error::UrlutilsError(crate::urlutils::Error::PathNotChild(path, base)) => {
+            PathNotChild::new_err((path, base))
+        }
         Error::UrlutilsError(_e) => InvalidURL::new_err((p.map(|p| p.to_string()),)),
         Error::Io(e) => e.into(),
         Error::UnexpectedEof => PyValueError::new_err("Unexpected EOF"),
