@@ -729,7 +729,9 @@ fn wrap_response_body(url: String, mut resp: HttpResponse) -> Result<(u16, HttpR
 /// straightforward translation.
 fn response_err_to_transport_err(err: ResponseError) -> Error {
     match err {
-        ResponseError::InvalidResponse { path, msg } => Error::InvalidHttpResponse { path, msg },
+        ResponseError::InvalidResponse { path, msg, .. } => {
+            Error::InvalidHttpResponse { path, msg }
+        }
         ResponseError::InvalidHttpRange { path, range, msg } => {
             Error::InvalidHttpRange { path, range, msg }
         }
@@ -788,9 +790,9 @@ fn client_err_to_transport_err(err: crate::http::client::ClientError) -> Error {
                 }
             }
         }
+        ClientError::InvalidProxy(proxy) => Error::InvalidProxy(proxy),
         ClientError::Io(e) => Error::Io(e),
         ClientError::Transport(e) => {
-        ClientError::InvalidProxy(proxy) => Error::InvalidProxy(proxy),
             // Classify: protocol-level parse errors (bad HTTP
             // version, bad status line, truncated framing) map to
             // `InvalidHttpResponse` — a semantic "server misbehaved"

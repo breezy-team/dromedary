@@ -57,7 +57,12 @@ pub trait InFile {
 #[derive(Debug)]
 pub enum ResponseError {
     /// `dromedary.errors.InvalidHttpResponse(path, msg)`.
-    InvalidResponse { path: String, msg: String },
+    /// `headers` are those of the response part at fault, if known.
+    InvalidResponse {
+        path: String,
+        msg: String,
+        headers: Option<Vec<(String, String)>>,
+    },
     /// `dromedary.errors.InvalidHttpRange(path, range, msg)`.
     InvalidHttpRange {
         path: String,
@@ -240,7 +245,7 @@ pub struct RangeFile<F: InFile> {
     boundary: Option<Vec<u8>>,
     /// Parsed headers for the *current* part of a multipart response.
     /// `None` before any part has been read.
-    headers: Option<HashMap<String, String>>,
+    headers: Option<Vec<(String, String)>>,
     /// Chunk size used by `checked_read` — tests set this very low to
     /// exercise the buffer loop.
     discarded_buf_size: usize,
@@ -315,6 +320,7 @@ impl<F: InFile> RangeFile<F> {
                 return Err(ResponseError::InvalidResponse {
                     path: self.inner.path.clone(),
                     msg: format!("Expected a boundary ({}) line, got '{}'", b_shown, shown),
+                    headers: None,
                 });
             }
         }
@@ -325,12 +331,13 @@ impl<F: InFile> RangeFile<F> {
     /// Content-Range value.
     pub fn read_range_definition(&mut self) -> Result<()> {
         let headers = parse_headers(&mut self.inner.file)?;
-        let cr = headers.get("content-range").cloned().ok_or_else(|| {
-            ResponseError::InvalidResponse {
+        let Some(cr) = find_header(&headers, "content-range").map(str::to_string) else {
+            return Err(ResponseError::InvalidResponse {
                 path: self.inner.path.clone(),
                 msg: "Content-Range header missing in a multi-part response".into(),
-            }
-        })?;
+                headers: Some(headers),
+            });
+        };
         self.headers = Some(headers);
         self.set_range_from_header(&cr)
     }
@@ -663,6 +670,7 @@ pub fn handle_response<F: InFile>(
                         .ok_or_else(|| ResponseError::InvalidResponse {
                             path: url.clone(),
                             msg: "multipart/byteranges missing boundary parameter".into(),
+                            headers: None,
                         })?;
                 rf.set_boundary(boundary.as_bytes().to_vec())?;
             } else {
@@ -670,6 +678,7 @@ pub fn handle_response<F: InFile>(
                     get_header("content-range").ok_or_else(|| ResponseError::InvalidResponse {
                         path: url.clone(),
                         msg: "Missing the Content-Range header in a 206 range response".into(),
+                        headers: None,
                     })?;
                 rf.set_range_from_header(&cr)?;
             }
@@ -776,12 +785,11 @@ fn email_unquote(s: &str) -> String {
 }
 
 /// Read RFC 822-style headers up to the blank line. Header names are
-/// lower-cased; values are trimmed of leading/trailing whitespace.
+/// kept as sent; values are trimmed of leading/trailing whitespace.
 /// Multi-line continuation (leading whitespace on the next line) is
 /// folded with a single space, matching `http.client.parse_headers`.
-fn parse_headers<F: InFile>(file: &mut F) -> Result<HashMap<String, String>> {
-    let mut out: HashMap<String, String> = HashMap::new();
-    let mut last_key: Option<String> = None;
+fn parse_headers<F: InFile>(file: &mut F) -> Result<Vec<(String, String)>> {
+    let mut out: Vec<(String, String)> = Vec::new();
     loop {
         let raw = file.readline()?;
         if raw.is_empty() {
@@ -790,6 +798,7 @@ fn parse_headers<F: InFile>(file: &mut F) -> Result<HashMap<String, String>> {
         let line = std::str::from_utf8(&raw).map_err(|_| ResponseError::InvalidResponse {
             path: String::new(),
             msg: "non-UTF-8 header".into(),
+            headers: None,
         })?;
         // Strip the CRLF / LF terminator.
         let line = line.trim_end_matches(['\r', '\n']);
@@ -797,21 +806,25 @@ fn parse_headers<F: InFile>(file: &mut F) -> Result<HashMap<String, String>> {
             break;
         }
         if line.starts_with(' ') || line.starts_with('\t') {
-            if let Some(k) = &last_key {
-                let prev = out.get(k).cloned().unwrap_or_default();
-                let folded = format!("{} {}", prev, line.trim());
-                out.insert(k.clone(), folded);
+            if let Some((_, value)) = out.last_mut() {
+                value.push(' ');
+                value.push_str(line.trim());
             }
             continue;
         }
         if let Some((k, v)) = line.split_once(':') {
-            let k = k.trim().to_ascii_lowercase();
-            let v = v.trim().to_string();
-            last_key = Some(k.clone());
-            out.insert(k, v);
+            out.push((k.trim().to_string(), v.trim().to_string()));
         }
     }
     Ok(out)
+}
+
+/// Look up a header by its case-insensitive name.
+fn find_header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
 }
 
 fn format_size(size: Option<u64>) -> String {
@@ -927,18 +940,15 @@ mod tests {
         let mut f =
             TestFile::new(b"Content-Type: text/plain\r\nContent-Length: 12\r\n\r\n".to_vec());
         let h = parse_headers(&mut f).unwrap();
-        assert_eq!(
-            h.get("content-type").map(String::as_str),
-            Some("text/plain")
-        );
-        assert_eq!(h.get("content-length").map(String::as_str), Some("12"));
+        assert_eq!(find_header(&h, "content-type"), Some("text/plain"));
+        assert_eq!(find_header(&h, "content-length"), Some("12"));
     }
 
     #[test]
     fn parse_headers_folds_continuations() {
         let mut f = TestFile::new(b"X-Foo: alpha\r\n  beta\r\n\r\n".to_vec());
         let h = parse_headers(&mut f).unwrap();
-        assert_eq!(h.get("x-foo").map(String::as_str), Some("alpha beta"));
+        assert_eq!(find_header(&h, "x-foo"), Some("alpha beta"));
     }
 
     #[test]

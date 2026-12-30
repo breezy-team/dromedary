@@ -363,6 +363,14 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
         f.seek(100 + 25)
         f.seek(126 + 25)
 
+    def test_missing_content_range(self):
+        f = response.RangeFile(
+            "foo", BytesIO(b"--separator\r\nContent-Type: text/plain\r\n\r\n")
+        )
+        with self.assertRaises(transport_errors.InvalidHttpResponse) as cm:
+            f.set_boundary(b"separator")
+        self.assertEqual([("Content-Type", "text/plain")], cm.exception.headers)
+
     def test_read_at_range_end(self):
         f = self._file
         self.assertEqual(self.alpha, f.read())
