@@ -47,6 +47,7 @@ fn http_client_err_to_transport_err(e: crate::http::client::ClientError) -> Erro
     use crate::http::client::ClientError;
     match e {
         ClientError::Transport(re) => Error::ConnectionError(re.to_string()),
+        ClientError::InvalidProxy(s) => Error::InvalidProxy(s),
         ClientError::InvalidRequest(s) => Error::TransportNotPossible(Some(s)),
         ClientError::Io(io) => Error::Io(io),
     }

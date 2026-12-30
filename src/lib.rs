@@ -21,6 +21,10 @@ pub enum Error {
 
     UrlError(url::ParseError),
 
+    /// The configured proxy is not a URL. Maps to
+    /// `dromedary.urlutils.InvalidURL`.
+    InvalidProxy(String),
+
     UrlutilsError(crate::urlutils::Error),
 
     PermissionDenied(Option<String>),

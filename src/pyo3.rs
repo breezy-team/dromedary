@@ -126,6 +126,10 @@ pub fn map_transport_err_to_py_err(
         Error::FileExists(name) => FileExists::new_err((pick_path(name),)),
         Error::TransportNotPossible(msg) => TransportNotPossible::new_err((msg,)),
         Error::UrlError(_e) => InvalidURL::new_err((p.map(|p| p.to_string()),)),
+        Error::InvalidProxy(proxy) => InvalidURL::new_err((
+            proxy,
+            "proxy settings should look like \"http://host:port\"",
+        )),
         Error::PermissionDenied(name) => PermissionDenied::new_err((pick_path(name),)),
         Error::PathNotChild => {
             PathNotChild::new_err((p.map(|p| p.to_string()).unwrap_or_default(), "".to_string()))

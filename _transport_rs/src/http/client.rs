@@ -37,6 +37,7 @@ import_exception!(dromedary.errors, InvalidHttpResponse);
 /// stack used to funnel errors.
 pub(super) fn client_err_to_py(err: ClientError) -> PyErr {
     match err {
+        ClientError::InvalidProxy(_) => PyValueError::new_err(err.to_string()),
         ClientError::InvalidRequest(msg) => PyValueError::new_err(msg),
         ClientError::Io(e) => PyIOError::new_err(e.to_string()),
         ClientError::Transport(e) => {

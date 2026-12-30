@@ -61,6 +61,8 @@ pub enum ClientError {
     Transport(reqwest::Error),
     /// A URL or HTTP method was supplied that we couldn't parse.
     InvalidRequest(String),
+    /// The proxy settings don't contain a usable URL.
+    InvalidProxy(String),
     /// Error reading or writing the response body.
     Io(std::io::Error),
 }
@@ -70,6 +72,7 @@ impl std::fmt::Display for ClientError {
         match self {
             Self::Transport(e) => write!(f, "HTTP transport error: {}", e),
             Self::InvalidRequest(s) => write!(f, "invalid request: {}", s),
+            Self::InvalidProxy(s) => write!(f, "invalid proxy URL: {}", s),
             Self::Io(e) => write!(f, "I/O error: {}", e),
         }
     }
@@ -1572,21 +1575,10 @@ impl HttpClient {
         let Some(proxy_url) = get_proxy_env_var(&env, scheme, Some("all")) else {
             return Ok(String::new());
         };
-        // Validate the proxy URL has a scheme — `host:port` without
-        // a scheme is a common typo and the Python urllib transport
-        // raised InvalidURL for it. Surfacing the same error here
-        // keeps breezy's `test_http_proxy_without_scheme` happy and
-        // gives users a clearer diagnostic than a downstream TLS or
-        // DNS failure on a malformed URL.
-        //
-        // Tagged with the `bad URL:` prefix the transport layer
-        // recognises and re-maps to `Error::UrlError` (which the
-        // Python side raises as `InvalidURL`).
+        // `host:port` without a scheme is a common typo; report it here
+        // rather than as a downstream TLS or DNS failure.
         if !proxy_url.contains("://") {
-            return Err(ClientError::InvalidRequest(format!(
-                "bad URL: proxy URL missing scheme: {}",
-                proxy_url
-            )));
+            return Err(ClientError::InvalidProxy(proxy_url));
         }
         Ok(proxy_url)
     }
@@ -1960,6 +1952,23 @@ mod tests {
                 let uri: Uri = "http://public.example/".parse().unwrap();
                 let p = client.choose_proxy(&uri).unwrap();
                 assert!(!p.is_empty(), "non-matching host should honour the proxy");
+            },
+        );
+    }
+
+    #[test]
+    fn choose_proxy_rejects_missing_scheme() {
+        use super::super::tests::with_env_vars;
+        let client = HttpClient::new(HttpClientConfig::default()).unwrap();
+        with_env_vars(
+            &["http_proxy", "HTTP_PROXY", "no_proxy", "NO_PROXY"],
+            &[("http_proxy", "host:1234")],
+            || {
+                let uri: Uri = "http://public.example/".parse().unwrap();
+                match client.choose_proxy(&uri) {
+                    Err(ClientError::InvalidProxy(proxy)) => assert_eq!(proxy, "host:1234"),
+                    other => panic!("expected InvalidProxy, got {:?}", other),
+                }
             },
         );
     }
