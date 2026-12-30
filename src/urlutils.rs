@@ -790,15 +790,25 @@ pub fn local_path_from_url(url: &str) -> Result<PathBuf> {
 /// This latter case also applies when a Windows drive
 /// is used without a path, e.g. c:foo-bar => foo-bar.
 /// If no /, path separator or : is found, the from_location is returned.
+///
+/// A trailing `.git` is stripped, so that git://host/foo.git => foo.
 pub fn derive_to_location(from_location: &str) -> String {
     let from_location = strip_segment_parameters(from_location);
-    if let Some(separator_index) = from_location.rfind('/') {
-        let basename = &from_location[separator_index + 1..];
-        basename.trim_end_matches("/\\").to_string()
-    } else if let Some(separator_index) = from_location.find(':') {
-        from_location[separator_index + 1..].to_string()
+    let is_separator = |c: char| c == '/' || c == std::path::MAIN_SEPARATOR;
+    let base = if from_location.contains(is_separator) {
+        from_location
+            .trim_end_matches(['/', '\\'])
+            .rsplit(is_separator)
+            .next()
+            .unwrap_or_default()
+    } else if let Some((_, rest)) = from_location.split_once(':') {
+        rest
     } else {
-        from_location.to_string()
+        from_location
+    };
+    match base.strip_suffix(".git") {
+        Some(stem) if !stem.is_empty() => stem.to_string(),
+        _ => base.to_string(),
     }
 }
 
