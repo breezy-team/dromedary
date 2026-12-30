@@ -252,6 +252,51 @@ class TestTokenProviderEndToEnd(unittest.TestCase):
         self.assertIsNone(self.server.last_authorization)
 
 
+class _EchoHandler(BaseHTTPRequestHandler):
+    """HTTP handler that replies with the body of the request."""
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args, **kwargs):  # silence stderr noise
+        pass
+
+
+class TestRequestBody(unittest.TestCase):
+    """Tests for the types that a request body can have."""
+
+    def setUp(self):
+        isolate_proxy_env(self)
+        self.server = HTTPServer(("127.0.0.1", 0), _EchoHandler)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(self.server.shutdown)
+
+    def _post(self, body):
+        host, port = self.server.server_address
+        return HttpClient().request("POST", f"http://{host}:{port}/", [], body).data
+
+    def test_bytes_like(self):
+        for body in (b"foo", bytearray(b"foo"), memoryview(b"foo"), "foo"):
+            self.assertEqual(b"foo", self._post(body))
+
+    def test_iterable(self):
+        self.assertEqual(b"foobar", self._post(iter([b"foo", bytearray(b"bar")])))
+        self.assertEqual(b"foobar", self._post([b"foo", b"bar"]))
+        self.assertEqual(b"", self._post(iter([])))
+
+    def test_other(self):
+        for body in (3, iter([3])):
+            with self.assertRaises(ValueError):
+                self._post(body)
+
+
 class _RedirectHandler(BaseHTTPRequestHandler):
     """HTTP handler driven by ``server.routes``: a path maps to a
     redirect target, to ``"challenge"`` (401 Basic until credentials
