@@ -77,8 +77,10 @@ class HttpDavTransport(_webdav_rs.HttpDavTransport):
         if _from_transport is not None:
             # Compute the offset so the grafted state targets the
             # right base URL, then swap in the shared state.
-            offset = urllib._offset_from_base(_from_transport.base, base)
+            offset, parameters = urllib._clone_target(_from_transport.base, self.base)
             self._clone_from(_from_transport, offset)
+            for name, value in parameters.items():
+                self.set_segment_parameter(name, value)
         return self
 
     def __init__(

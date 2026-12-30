@@ -36,6 +36,7 @@ from typing import IO, TYPE_CHECKING, Literal, Self
 from urllib.parse import urlencode
 
 import dromedary as _mod_dromedary
+from dromedary import urlutils
 from dromedary._transport_rs import http as _http_rs
 from dromedary.errors import RedirectRequested, UnusableRedirect
 
@@ -86,8 +87,10 @@ class HttpTransport(_http_rs.HttpTransport):
         if _from_transport is not None:
             # Compute the offset so the grafted state targets the
             # right base URL, then swap in the shared state.
-            offset = _offset_from_base(_from_transport.base, base)
+            offset, parameters = _clone_target(_from_transport.base, self.base)
             self._clone_from(_from_transport, offset)
+            for name, value in parameters.items():
+                self.set_segment_parameter(name, value)
         return self
 
     def __init__(
@@ -443,18 +446,21 @@ def _default_user_agent() -> str:
     return default_user_agent()
 
 
-def _offset_from_base(parent_base: str, child_base: str) -> str | None:
-    """Compute ``child_base`` relative to ``parent_base`` for clone().
+def _clone_target(
+    parent_base: str, child_base: str
+) -> tuple[str | None, dict[str, str]]:
+    """Work out how to clone the transport at ``parent_base`` for ``child_base``.
 
-    Used when ``_from_transport`` is supplied — breezy passes the
+    Used when ``_from_transport`` is supplied -- breezy passes the
     absolute ``child_base``, but the Rust ``clone(offset)`` expects an
-    offset. Returns ``None`` if the two are identical.
+    offset, and drops segment parameters. Returns the offset, which is
+    ``None`` if the two are identical, and the segment parameters to set.
     """
     if parent_base == child_base:
-        return None
-    if child_base.startswith(parent_base):
-        return child_base[len(parent_base) :]
-    return child_base
+        return None, {}
+    parent_url = urlutils.strip_segment_parameters(parent_base)
+    child_url, parameters = urlutils.split_segment_parameters(child_base)
+    return child_url.removeprefix(parent_url) or ".", parameters
 
 
 def _unsplit_url(
