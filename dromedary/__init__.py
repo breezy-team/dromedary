@@ -319,6 +319,16 @@ class LateReadError:
         self._fail()
         return []
 
+    def seek(self, offset: int, whence: int = 0) -> int:
+        """Seek method - raises ReadError."""
+        self._fail()
+        return 0
+
+    def tell(self) -> int:
+        """Tell method - raises ReadError."""
+        self._fail()
+        return 0
+
 
 class FileStream:
     """Base class for FileStreams."""
