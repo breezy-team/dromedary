@@ -23,7 +23,7 @@ use dromedary::http::client::{
 use pyo3::exceptions::{PyIOError, PyValueError};
 use pyo3::import_exception;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyList, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyList, PyMemoryView, PyString, PyTuple};
 
 import_exception!(dromedary.errors, ConnectionError);
 import_exception!(dromedary.errors, InvalidHttpResponse);
@@ -496,9 +496,9 @@ pub(super) fn extract_headers(py: Python, obj: &Py<PyAny>) -> PyResult<Vec<(Stri
     Ok(out)
 }
 
-/// Accept `bytes`, `bytearray`, `memoryview`, or `str` (encoded as
-/// UTF-8) as the request body. Matches how the Python side
-/// previously passed data to `connection._send_request`.
+/// Accept `bytes`, `bytearray`, `memoryview`, `str` (encoded as UTF-8),
+/// or an iterable of bytes-like chunks as the request body. Matches how
+/// the Python side previously passed data to `connection._send_request`.
 pub(super) fn extract_body(py: Python, obj: &Py<PyAny>) -> PyResult<Vec<u8>> {
     let bound = obj.bind(py);
     if let Ok(b) = bound.cast::<PyBytes>() {
@@ -507,10 +507,14 @@ pub(super) fn extract_body(py: Python, obj: &Py<PyAny>) -> PyResult<Vec<u8>> {
     if let Ok(s) = bound.extract::<String>() {
         return Ok(s.into_bytes());
     }
-    // Fallback: coerce via `bytes()` (handles bytearray, memoryview).
-    let as_bytes = py
-        .get_type::<PyBytes>()
-        .call1((bound.clone(),))
+    // `bytes()` handles bytearray and memoryview, but takes an iterable as
+    // one of integers.
+    let as_bytes = if PyMemoryView::from(bound).is_ok() {
+        py.get_type::<PyBytes>().call1((bound,))
+    } else {
+        PyBytes::new(py, b"").call_method1("join", (bound,))
+    };
+    let as_bytes = as_bytes
         .map_err(|e| PyValueError::new_err(format!("can't interpret body as bytes: {}", e)))?;
     let b = as_bytes
         .cast::<PyBytes>()
