@@ -26,6 +26,7 @@ host key verification and management.
 import getpass
 import logging
 import os
+import shlex
 from binascii import hexlify
 from typing import cast
 
@@ -373,7 +374,10 @@ class ParamikoVendor(SSHVendor):
             return _ParamikoSSHConnection(channel)
         except paramiko.SSHException as e:
             self._raise_connection_error(
-                host, port=port, orig_error=e, msg="Unable to invoke remote bzr"
+                host,
+                port=port,
+                orig_error=e,
+                msg=f"Unable to invoke remote bzr (ran {shlex.join(command)!r}) on",
             )
 
 

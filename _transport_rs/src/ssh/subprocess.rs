@@ -12,7 +12,7 @@
 //! the `ssh` and `sftp` Rust submodules decoupled.
 
 use dromedary::ssh::{build_argv, ArgvError, Flavor};
-use pyo3::exceptions::PyRuntimeError;
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::import_exception;
 use pyo3::prelude::*;
 #[cfg(unix)]
@@ -135,7 +135,12 @@ impl Drop for SSHSubprocessConnection {
 /// the Python comment: "we prefer sockets to pipes because they support
 /// non-blocking short reads").
 #[cfg(unix)]
-fn spawn(argv: &[String], host: &str, port: Option<u16>) -> PyResult<SSHSubprocessConnection> {
+fn spawn(
+    argv: &[String],
+    host: &str,
+    port: Option<u16>,
+    msg: &str,
+) -> PyResult<SSHSubprocessConnection> {
     // SOCK_CLOEXEC isn't available as a `SockFlag` on macOS in nix; fall back
     // to `SockFlag::empty()` and set `FD_CLOEXEC` via fcntl on the parent's
     // half after creation.
@@ -210,12 +215,7 @@ fn spawn(argv: &[String], host: &str, port: Option<u16>) -> PyResult<SSHSubproce
     cmd.stderr(Stdio::inherit());
 
     let child = cmd.spawn().map_err(|e| {
-        SocketConnectionError::new_err((
-            host.to_string(),
-            port,
-            "Failed to connect to",
-            e.to_string(),
-        ))
+        SocketConnectionError::new_err((host.to_string(), port, msg.to_string(), e.to_string()))
     })?;
 
     let my_raw: Option<RawFd> = my_sock.map(|fd| fd.into_raw_fd());
@@ -223,19 +223,19 @@ fn spawn(argv: &[String], host: &str, port: Option<u16>) -> PyResult<SSHSubproce
 }
 
 #[cfg(not(unix))]
-fn spawn(argv: &[String], host: &str, port: Option<u16>) -> PyResult<SSHSubprocessConnection> {
+fn spawn(
+    argv: &[String],
+    host: &str,
+    port: Option<u16>,
+    msg: &str,
+) -> PyResult<SSHSubprocessConnection> {
     let mut cmd = Command::new(&argv[0]);
     cmd.args(&argv[1..])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
     let child = cmd.spawn().map_err(|e| {
-        SocketConnectionError::new_err((
-            host.to_string(),
-            port,
-            "Failed to connect to",
-            e.to_string(),
-        ))
+        SocketConnectionError::new_err((host.to_string(), port, msg.to_string(), e.to_string()))
     })?;
     Ok(SSHSubprocessConnection::from_parts(child))
 }
@@ -294,7 +294,7 @@ macro_rules! subprocess_vendor {
                     None,
                 )
                 .map_err(argv_err_to_py)?;
-                let conn = spawn(&argv, host, port)?;
+                let conn = spawn(&argv, host, port, "Failed to connect to")?;
                 conn.detach_fd()
             }
 
@@ -320,7 +320,12 @@ macro_rules! subprocess_vendor {
                     Some(&command),
                 )
                 .map_err(argv_err_to_py)?;
-                spawn(&argv, host, port)
+                // Naming the remote command helps when it is configured to a
+                // path that doesn't exist on the server.
+                let shown = shlex::try_join(command.iter().map(String::as_str))
+                    .map_err(|e| PyValueError::new_err(e.to_string()))?;
+                let msg = format!("Unable to invoke remote bzr (ran '{shown}') on");
+                spawn(&argv, host, port, &msg)
             }
         }
     };
