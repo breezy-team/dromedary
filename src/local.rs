@@ -130,8 +130,14 @@ impl Transport for LocalTransport {
 
     fn get(&self, relpath: &UrlFragment) -> Result<Box<dyn ReadStream + Send + Sync>> {
         let path = self._abspath(relpath)?;
-        let f =
-            std::fs::File::open(path).map_err(|e| map_io_err_to_transport_err(e, Some(relpath)))?;
+        let f = std::fs::File::open(&path).map_err(|e| {
+            // Windows refuses to open a directory, with access denied.
+            if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && path.is_dir() {
+                Error::IsADirectoryError(Some(relpath.to_string()))
+            } else {
+                map_io_err_to_transport_err(e, Some(relpath))
+            }
+        })?;
         Ok(Box::new(f))
     }
 
