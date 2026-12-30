@@ -1076,6 +1076,23 @@ class TestReusedTransports(tests.TestCase):
         )
         self.assertIs(t5, t6)
 
+    def test_reuse_with_segment_parameters(self):
+        for scheme in ("http", "https+webdav"):
+            base = f"{scheme}://foo/"
+            for first in ("path,branch=main", "path", ""):
+                t1 = transport.get_transport_from_url(base + first)
+                for url, parameters in [
+                    ("path,branch=other", {"branch": "other"}),
+                    ("path/,branch=main", {"branch": "main"}),
+                    ("path", {}),
+                ]:
+                    t2 = transport.get_transport_from_url(
+                        base + url, possible_transports=[t1]
+                    )
+                    fresh = transport.get_transport_from_url(base + url)
+                    self.assertEqual(fresh.base, t2.base)
+                    self.assertEqual(parameters, t2.get_segment_parameters())
+
     def test_don_t_reuse_different_transport(self):
         t1 = transport.get_transport_from_url("http://foo/path")
         t2 = transport.get_transport_from_url(
