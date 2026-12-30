@@ -826,7 +826,16 @@ pub fn file_relpath(base: &str, path: &str) -> Result<String> {
         return Err(Error::UrlTooShort(base.to_string()));
     }
     let base: PathBuf = crate::osutils::path::normpath(local_path_from_url(base)?);
-    let path: PathBuf = crate::osutils::path::normpath(local_path_from_url(path)?);
+    let path: PathBuf = match local_path_from_url(path) {
+        Ok(p) => crate::osutils::path::normpath(p),
+        Err(Error::InvalidWin32LocalUrl(_)) | Err(Error::InvalidUNCUrl(_)) => {
+            return Err(Error::PathNotChild(
+                path.to_string(),
+                base.display().to_string(),
+            ));
+        }
+        Err(e) => return Err(e),
+    };
 
     let relpath = crate::osutils::path::relpath(base.as_path(), path.as_path());
     if relpath.is_none() {
