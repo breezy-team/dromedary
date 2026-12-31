@@ -931,6 +931,13 @@ class TestLocalTransportMutation(tests.TestCaseInTempDir):
         self.assertTrue(os.path.exists("test"))
         self.assertTrue(os.path.exists("test2"))
 
+    def test_put_below_regular_file(self) -> None:
+        t = transport.get_transport_from_path(".")
+        t.put_bytes("a", b"data")
+        self.assertRaises(NoSuchFile, t.put_bytes, "a/b", b"data")
+        self.assertRaises(NoSuchFile, t.put_file, "a/b", BytesIO(b"data"))
+        self.assertRaises(NoSuchFile, t.put_bytes_non_atomic, "a/b", b"data")
+
 
 class TestLocalTransportWriteStream(tests.TestCaseWithTransport):
     def test_local_fdatasync_calls_fdatasync(self) -> None:
