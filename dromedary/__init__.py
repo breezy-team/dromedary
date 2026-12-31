@@ -31,7 +31,7 @@ import errno
 import logging
 import os
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from io import BytesIO
 from stat import S_ISDIR
 from typing import IO, Any, Generic, Literal, Protocol, TypeVar, Union
@@ -340,6 +340,14 @@ class FileStream:
 
     def _close(self) -> None:
         """A hook point for subclasses that need to take action on close."""
+
+    def write(self, data: bytes) -> int:
+        """Write bytes to the stream."""
+        raise NotImplementedError(self.write)
+
+    def flush(self) -> None:
+        """Flush any buffered data."""
+        raise NotImplementedError(self.flush)
 
     def __enter__(self) -> "FileStream":
         """Context manager entry."""
@@ -781,7 +789,7 @@ class Transport:
     def readv(
         self,
         relpath: str,
-        offsets: list[tuple[int, int]],
+        offsets: Sequence[tuple[int, int]],
         adjust_for_latency: bool = False,
         upper_limit: int | None = None,
     ) -> Iterator[tuple[int, bytes]]:
@@ -820,7 +828,7 @@ class Transport:
         return self._readv(relpath, offsets)
 
     def _readv(
-        self, relpath: str, offsets: list[tuple[int, int]]
+        self, relpath: str, offsets: Sequence[tuple[int, int]]
     ) -> Iterator[tuple[int, bytes]]:
         """Get parts of the file at the given relative path.
 
@@ -833,7 +841,10 @@ class Transport:
         yield from self._seek_and_read(self.get(relpath), offsets, relpath)
 
     def _seek_and_read(
-        self, fp: IO[bytes], offsets: list[tuple[int, int]], relpath: str = "<unknown>"
+        self,
+        fp: IO[bytes],
+        offsets: Sequence[tuple[int, int]],
+        relpath: str = "<unknown>",
     ) -> Iterator[tuple[int, bytes]]:
         """An implementation of readv that uses fp.seek and fp.read.
 
@@ -857,7 +868,7 @@ class Transport:
             fp.close()
 
     def _sort_expand_and_combine(
-        self, offsets: list[tuple[int, int]], upper_limit: int | None
+        self, offsets: Sequence[tuple[int, int]], upper_limit: int | None
     ) -> list[tuple[int, int]]:
         """Helper for readv.
 
@@ -873,7 +884,7 @@ class Transport:
 
     @staticmethod
     def _coalesce_offsets(
-        offsets: list[tuple[int, int]],
+        offsets: Sequence[tuple[int, int]],
         limit: int | None = None,
         fudge_factor: int | None = None,
         max_size: int | None = None,

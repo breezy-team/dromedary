@@ -16,8 +16,12 @@
 
 """Tests for dromedary's WebDAV transport."""
 
+import unittest
 
-def load_tests(loader, basic_tests, pattern):
+
+def load_tests(
+    loader: unittest.TestLoader, basic_tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
     """Collect the webdav test modules into the given suite."""
     testmod_names = [
         "test_webdav",

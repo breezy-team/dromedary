@@ -36,10 +36,11 @@ class CannedRequestHandler(http_server.TestingHTTPRequestHandler):
     check what request it is, we just read until an empty line).
     """
 
-    def _handle_one_request(self):
+    def _handle_one_request(self) -> None:
         # The communication between the client and the server is achieved
         # through the server defined in the client test case.
         tcs = self.server.test_case_server
+        assert isinstance(tcs, HatterHttpServer)
         requestline = self.rfile.readline()
         # Read headers
         parse_headers(self.rfile)
@@ -57,13 +58,13 @@ class HatterHttpServer(http_server.HttpServer):
     This is used to test various error cases in the webdav client.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(CannedRequestHandler, protocol_version="HTTP/1.1")
-        self.canned_response = None
+        self.canned_response = b""
 
 
 class TestDAVErrors(tests.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         tests.isolate_proxy_env(self)
         self._transport = webdav.HttpDavTransport
@@ -71,11 +72,11 @@ class TestDAVErrors(tests.TestCase):
         self.server.start_server()
         self.addCleanup(self.server.stop_server)
 
-    def get_transport(self):
+    def get_transport(self) -> webdav.HttpDavTransport:
         t = self._transport(self.server.get_url())
         return t
 
-    def test_delete_replies_202(self):
+    def test_delete_replies_202(self) -> None:
         """A bogus return code for delete raises an error."""
         # Note: this response must be well-formed (blank line after
         # headers, Content-Length, Connection: close) — the Rust HTTP

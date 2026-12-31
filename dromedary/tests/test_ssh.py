@@ -21,6 +21,7 @@ import socket
 import sys
 import tempfile
 import unittest
+from typing import TYPE_CHECKING
 from unittest import mock
 
 from dromedary import ssh
@@ -28,6 +29,9 @@ from dromedary import tests as features
 from dromedary._transport_rs import sftp as _sftp_rs
 from dromedary._transport_rs import ssh as _ssh_rs
 from dromedary.errors import SocketConnectionError, TransportError
+
+if TYPE_CHECKING:
+    from dromedary.tests import stub_sftp
 
 
 def closed_port() -> int:
@@ -38,14 +42,14 @@ def closed_port() -> int:
 
 class TestConnectionErrors(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "spawn_sftp returns an fd")
-    def test_loopback_refused(self):
+    def test_loopback_refused(self) -> None:
         port = closed_port()
         with self.assertRaises(SocketConnectionError) as cm:
             _ssh_rs.LoopbackVendor().spawn_sftp("127.0.0.1", port)
         self.assertEqual(f":{port}", cm.exception.port)
 
     @unittest.skipIf(sys.platform == "win32", "spawn_sftp returns an fd")
-    def test_subprocess_spawn_failure(self):
+    def test_subprocess_spawn_failure(self) -> None:
         vendor = _ssh_rs.OpenSSHSubprocessVendor()
         with tempfile.TemporaryDirectory() as d:
             vendor.executable_path = os.path.join(d, "no-such-ssh")
@@ -54,7 +58,7 @@ class TestConnectionErrors(unittest.TestCase):
         self.assertEqual(":2222", cm.exception.port)
 
     @unittest.skipIf(sys.platform == "win32", "spawn_sftp returns an fd")
-    def test_subprocess_spawn_failure_without_port(self):
+    def test_subprocess_spawn_failure_without_port(self) -> None:
         vendor = _ssh_rs.OpenSSHSubprocessVendor()
         with tempfile.TemporaryDirectory() as d:
             vendor.executable_path = os.path.join(d, "no-such-ssh")
@@ -62,7 +66,7 @@ class TestConnectionErrors(unittest.TestCase):
                 vendor.spawn_sftp(None, "example.com")
         self.assertEqual("", cm.exception.port)
 
-    def test_subprocess_connect_ssh_names_command(self):
+    def test_subprocess_connect_ssh_names_command(self) -> None:
         vendor = _ssh_rs.OpenSSHSubprocessVendor()
         with tempfile.TemporaryDirectory() as d:
             vendor.executable_path = os.path.join(d, "no-such-ssh")
@@ -76,7 +80,7 @@ class TestConnectionErrors(unittest.TestCase):
         )
 
     @unittest.skipIf(sys.platform == "win32", "SFTPClient takes an fd")
-    def test_sftp_peer_gone(self):
+    def test_sftp_peer_gone(self) -> None:
         ours, theirs = socket.socketpair()
         theirs.close()
         with self.assertRaises(SocketConnectionError) as cm:
@@ -86,7 +90,7 @@ class TestConnectionErrors(unittest.TestCase):
 
 
 class TestRusshHostKeys(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -103,7 +107,7 @@ class TestRusshHostKeys(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     @unittest.skipIf(sys.platform == "win32", "known_hosts lives elsewhere")
-    def test_unreadable_known_hosts(self):
+    def test_unreadable_known_hosts(self) -> None:
         # A directory can't be read as a file.
         os.makedirs(os.path.join(self.home, ".ssh", "known_hosts"))
         with self.assertRaises(TransportError) as cm:
@@ -117,7 +121,7 @@ class TestRusshHostKeys(unittest.TestCase):
             cm.exception.orig_error,
         )
 
-    def start_sftp_server(self):
+    def start_sftp_server(self) -> "stub_sftp.SFTPFullAbsoluteServer":
         if not features.paramiko.available():
             self.skipTest("paramiko is not available")
         from dromedary.tests import stub_sftp
@@ -130,14 +134,16 @@ class TestRusshHostKeys(unittest.TestCase):
         self.addCleanup(server.stop_server)
         return server
 
-    def test_new_host_key_is_logged(self):
+    def test_new_host_key_is_logged(self) -> None:
         server = self.start_sftp_server()
         with self.assertLogs("dromedary.ssh.russh_vendor", "WARNING") as cm:
             client = _ssh_rs.RusshVendor().connect_sftp(
                 "foo", "bar", server.host, port=server.port
             )
         client.close()
-        fingerprint = server.get_host_key().fingerprint
+        host_key = server.get_host_key()
+        assert host_key is not None
+        fingerprint = host_key.fingerprint
         self.assertEqual(
             [
                 "WARNING:dromedary.ssh.russh_vendor:"
@@ -150,7 +156,7 @@ class TestRusshHostKeys(unittest.TestCase):
         sys.platform == "win32" or os.geteuid() == 0,
         "needs directory permissions to apply",
     )
-    def test_unsaved_host_key_is_logged(self):
+    def test_unsaved_host_key_is_logged(self) -> None:
         server = self.start_sftp_server()
         config_dir = os.path.join(self.home, ".config", "breezy")
         os.makedirs(config_dir)
@@ -162,7 +168,9 @@ class TestRusshHostKeys(unittest.TestCase):
                 "foo", "bar", server.host, port=server.port
             )
         client.close()
-        fingerprint = server.get_host_key().fingerprint
+        host_key = server.get_host_key()
+        assert host_key is not None
+        fingerprint = host_key.fingerprint
         self.assertEqual(
             [
                 "WARNING:dromedary.ssh.russh_vendor:"
@@ -176,20 +184,20 @@ class TestRusshHostKeys(unittest.TestCase):
 
 
 class TestAuthenticationFailureHints(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         # Isolate the hook callback list for the duration of the test.
         self._saved = list(ssh.hooks["authentication_failure_hint"]._callbacks)
         ssh.hooks["authentication_failure_hint"]._callbacks = []
         self.addCleanup(self._restore)
 
-    def _restore(self):
+    def _restore(self) -> None:
         ssh.hooks["authentication_failure_hint"]._callbacks = self._saved
 
-    def test_no_hooks(self):
+    def test_no_hooks(self) -> None:
         self.assertEqual("", ssh._authentication_failure_hints("example.com"))
 
-    def test_combines_hints_for_host(self):
+    def test_combines_hints_for_host(self) -> None:
         for callback, name in [
             (lambda host: "First hint for " + host, "first"),
             (lambda host: None, "skip"),

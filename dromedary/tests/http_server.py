@@ -21,14 +21,18 @@ import os
 import posixpath
 import random
 import re
+import socketserver
+from collections.abc import Callable
+from typing import IO
 from urllib.parse import urlparse
 
+import dromedary
 from dromedary import osutils, urlutils
 from dromedary.tests import test_server
 
 
 class BadWebserverPath(ValueError):
-    def __str__(self):
+    def __str__(self) -> str:
         return "path {} is not in {}".format(*self.args)
 
 
@@ -41,13 +45,15 @@ class TestingHTTPRequestHandler(http_server.SimpleHTTPRequestHandler):
     will handle one or several HTTP requests.
     """
 
+    server: "TestingHTTPServer | TestingThreadingHTTPServer"
+
     # Default protocol version
     protocol_version = "HTTP/1.1"
 
     # The Message-like class used to parse the request headers
     MessageClass = http_client.HTTPMessage
 
-    def setup(self):
+    def setup(self) -> None:
         http_server.SimpleHTTPRequestHandler.setup(self)
         self._cwd = self.server._home_dir
         tcs = self.server.test_case_server
@@ -55,7 +61,7 @@ class TestingHTTPRequestHandler(http_server.SimpleHTTPRequestHandler):
             # If the test server forced a protocol version, use it
             self.protocol_version = tcs.protocol_version
 
-    def log_message(self, format, *args):
+    def log_message(self, format: str, *args: object) -> None:
         tcs = self.server.test_case_server
         tcs.log(
             'webserver - %s - - [%s] %s "%s" "%s"',
@@ -66,7 +72,7 @@ class TestingHTTPRequestHandler(http_server.SimpleHTTPRequestHandler):
             self.headers.get("user-agent", "-"),
         )
 
-    def handle_one_request(self):
+    def handle_one_request(self) -> None:
         """Handle a single HTTP request.
 
         We catch all socket errors occurring when the client close the
@@ -78,7 +84,7 @@ class TestingHTTPRequestHandler(http_server.SimpleHTTPRequestHandler):
             # Any socket error should close the connection, but some errors are
             # due to the client closing early and we don't want to pollute test
             # results, so we raise only the others.
-            self.close_connection = 1
+            self.close_connection = True
             if len(e.args) == 0 or e.args[0] not in (
                 errno.EPIPE,
                 errno.ECONNRESET,
@@ -93,7 +99,9 @@ Error code: %(code)s.
 Message: %(message)s.
 """
 
-    def send_error(self, code, message=None):
+    def send_error(
+        self, code: int, message: str | None = None, explain: str | None = None
+    ) -> None:
         """Send and log an error reply.
 
         We redefine the python-provided version to be able to set a
@@ -104,6 +112,8 @@ Message: %(message)s.
 
         :param message: The explanation of the error code, Defaults to a short
              entry.
+
+        :param explain: Optional details, appended to the reply.
         """
         if message is None:
             try:
@@ -112,6 +122,8 @@ Message: %(message)s.
                 message = "???"
         self.log_error("code %d, message %s", code, message)
         content = self.error_message_format % {"code": code, "message": message}
+        if explain is not None:
+            content += f"{explain}\n"
         self.send_response(code, message)
         self.send_header("Content-Type", self.error_content_type)
         self.send_header("Content-Length", f"{len(content)}")
@@ -120,13 +132,15 @@ Message: %(message)s.
         if self.command != "HEAD" and code >= 200 and code not in (204, 304):
             self.wfile.write(content.encode("utf-8"))
 
-    def _handle_one_request(self):
+    def _handle_one_request(self) -> None:
         http_server.SimpleHTTPRequestHandler.handle_one_request(self)
 
     _range_regexp = re.compile(r"^(?P<start>\d+)-(?P<end>\d+)?$")
     _tail_regexp = re.compile(r"^-(?P<tail>\d+)$")
 
-    def _parse_ranges(self, ranges_header, file_size):
+    def _parse_ranges(
+        self, ranges_header: str, file_size: int
+    ) -> list[tuple[int, int]] | None:
         """Parse the range header value and returns ranges.
 
         RFC2616 14.35 says that syntactically invalid range specifiers MUST be
@@ -182,15 +196,17 @@ Message: %(message)s.
             checked_ranges.append((start, end))
         return checked_ranges
 
-    def _header_line_length(self, keyword, value):
+    def _header_line_length(self, keyword: str, value: str) -> int:
         header_line = f"{keyword}: {value}\r\n"
         return len(header_line)
 
-    def send_range_content(self, file, start, length):
+    def send_range_content(self, file: IO[bytes], start: int, length: int) -> None:
         file.seek(start)
         self.wfile.write(file.read(length))
 
-    def get_single_range(self, file, file_size, start, end):
+    def get_single_range(
+        self, file: IO[bytes], file_size: int, start: int, end: int
+    ) -> None:
         self.send_response(206)
         length = end - start + 1
         self.send_header("Accept-Ranges", "bytes")
@@ -201,7 +217,9 @@ Message: %(message)s.
         self.end_headers()
         self.send_range_content(file, start, length)
 
-    def get_multiple_ranges(self, file, file_size, ranges):
+    def get_multiple_ranges(
+        self, file: IO[bytes], file_size: int, ranges: list[tuple[int, int]]
+    ) -> None:
         self.send_response(206)
         self.send_header("Accept-Ranges", "bytes")
         boundary = "%d" % random.randint(0, 0x7FFFFFFF)  # noqa: S311
@@ -220,7 +238,7 @@ Message: %(message)s.
             content_length += len("\r\n")  # end headers
             content_length += end - start + 1
         content_length += len(boundary_line)
-        self.send_header("Content-length", content_length)
+        self.send_header("Content-length", str(content_length))
         self.end_headers()
 
         # Send the multipart body
@@ -235,7 +253,7 @@ Message: %(message)s.
         # Final boundary
         self.wfile.write(boundary_line)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         """Serve a GET request.
 
         Handles the Range header.
@@ -279,7 +297,7 @@ Message: %(message)s.
             self.get_multiple_ranges(f, file_size, ranges)
         f.close()
 
-    def translate_path(self, path):
+    def translate_path(self, path: str) -> str:
         """Translate a /-separated PATH to the local filename syntax.
 
         If the server requires it, proxy the path before the usual translation
@@ -300,7 +318,7 @@ Message: %(message)s.
 
         return self._translate_path(path)
 
-    def _translate_path(self, path):
+    def _translate_path(self, path: str) -> str:
         """Translate a /-separated PATH to the local filename syntax.
 
         Note that we're translating http URLs here, not file URLs.
@@ -327,7 +345,7 @@ Message: %(message)s.
 
 
 class TestingHTTPServerMixin:
-    def __init__(self, test_case_server):
+    def __init__(self, test_case_server: "HttpServer") -> None:
         # test_case_server can be used to communicate between the
         # tests and the server (or the request handler and the
         # server), allowing dynamic behaviors to be defined from
@@ -337,7 +355,12 @@ class TestingHTTPServerMixin:
 
 
 class TestingHTTPServer(test_server.TestingTCPServer, TestingHTTPServerMixin):
-    def __init__(self, server_address, request_handler_class, test_case_server):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+        test_case_server: "HttpServer",
+    ) -> None:
         test_server.TestingTCPServer.__init__(
             self, server_address, request_handler_class
         )
@@ -354,7 +377,12 @@ class TestingThreadingHTTPServer(
     by spawning a new thread for each connection.
     """
 
-    def __init__(self, server_address, request_handler_class, test_case_server):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+        test_case_server: "HttpServer",
+    ) -> None:
         test_server.TestingThreadingTCPServer.__init__(
             self, server_address, request_handler_class
         )
@@ -368,7 +396,7 @@ class HttpServer(test_server.TestingTCPServerInAThread):
     """
 
     # The real servers depending on the protocol
-    http_server_class = {
+    http_server_class: dict[str, Callable[..., test_server.TestingTCPServerMixin]] = {
         "HTTP/1.0": TestingHTTPServer,
         "HTTP/1.1": TestingThreadingHTTPServer,
     }
@@ -381,8 +409,12 @@ class HttpServer(test_server.TestingTCPServerInAThread):
     _url_protocol = "http"
 
     def __init__(
-        self, request_handler=TestingHTTPRequestHandler, protocol_version=None
-    ):
+        self,
+        request_handler: type[
+            http_server.BaseHTTPRequestHandler
+        ] = TestingHTTPRequestHandler,
+        protocol_version: str | None = None,
+    ) -> None:
         """Constructor.
 
         :param request_handler: a class that will be instantiated to handle an
@@ -410,30 +442,34 @@ class HttpServer(test_server.TestingTCPServerInAThread):
         self.protocol_version = proto_vers
         # Allows tests to verify number of GET requests issued
         self.GET_request_nb = 0
-        self._http_base_url = None
-        self.logs = []
+        self._http_base_url: str | None = None
+        self.logs: list[str] = []
 
-    def create_server(self):
+    def create_server(self) -> test_server.TestingTCPServerMixin:
         return self.server_class(
             (self.host, self.port), self.request_handler_class, self
         )
 
-    def _get_remote_url(self, path):
+    def _get_remote_url(self, path: str) -> str:
         path_parts = path.split(os.path.sep)
         if os.path.isabs(path):
             if path_parts[: len(self._local_path_parts)] != self._local_path_parts:
-                raise BadWebserverPath(path, self.test_dir)
+                raise BadWebserverPath(path, self._home_dir)
             remote_path = "/".join(path_parts[len(self._local_path_parts) :])
         else:
             remote_path = "/".join(path_parts)
 
+        if self._http_base_url is None:
+            raise AssertionError("server is not started")
         return self._http_base_url + remote_path
 
-    def log(self, format, *args):
+    def log(self, format: str, *args: object) -> None:
         """Capture Server log output."""
         self.logs.append(format % args)
 
-    def start_server(self, backing_transport_server=None):
+    def start_server(
+        self, backing_transport_server: dromedary.Server | None = None
+    ) -> None:
         """See breezy.transport.Server.start_server.
 
         :param backing_transport_server: The transport that requests over this
@@ -458,11 +494,11 @@ class HttpServer(test_server.TestingTCPServerInAThread):
         super().start_server()
         self._http_base_url = f"{self._url_protocol}://{self.host}:{self.port}/"
 
-    def get_url(self):
+    def get_url(self) -> str:
         """See breezy.transport.Server.get_url."""
         return self._get_remote_url(self._home_dir)
 
-    def get_bogus_url(self):
+    def get_bogus_url(self) -> str:
         """See breezy.transport.Server.get_bogus_url."""
         # this is chosen to try to prevent trouble with proxies, weird dns,
         # etc

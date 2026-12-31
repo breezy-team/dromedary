@@ -18,6 +18,7 @@
 """Tests for log+ transport decorator."""
 
 import logging
+from collections.abc import Iterator
 
 from dromedary.tests import TestCaseWithMemoryTransport
 
@@ -27,7 +28,7 @@ from dromedary.log import TransportLogDecorator
 
 
 class TestTransportLog(TestCaseWithMemoryTransport):
-    def test_log_transport(self):
+    def test_log_transport(self) -> None:
         base_transport = self.get_transport("")
         logging_transport = transport.get_transport_from_url(
             "log+" + base_transport.base
@@ -45,7 +46,7 @@ class TestTransportLog(TestCaseWithMemoryTransport):
         # and they operate on the underlying transport
         self.assertTrue(base_transport.has("subdir"))
 
-    def test_log_readv(self):
+    def test_log_readv(self) -> None:
         # see <https://bugs.launchpad.net/bzr/+bug/340347>
 
         # transports are not required to return a generator, but we
@@ -66,17 +67,18 @@ class TestTransportLog(TestCaseWithMemoryTransport):
         result = logging_transport.readv("foo", [(0, 10)])
         self.assertEqual(list(result), [(0, b"abcdefghij")])
 
-    def test_url_prefix(self):
+    def test_url_prefix(self) -> None:
         self.assertEqual("log+", TransportLogDecorator._get_url_prefix())
 
-    def test_decorated_attribute(self):
+    def test_decorated_attribute(self) -> None:
         base_transport = self.get_transport("")
         logging_transport = transport.get_transport_from_url(
             "log+" + base_transport.base
         )
+        assert isinstance(logging_transport, TransportLogDecorator)
         self.assertEqual(base_transport.base, logging_transport._decorated.base)
 
-    def test_log_has_true_and_false(self):
+    def test_log_has_true_and_false(self) -> None:
         base_transport = self.get_transport("")
         logging_transport = transport.get_transport_from_url(
             "log+" + base_transport.base
@@ -90,7 +92,7 @@ class TestTransportLog(TestCaseWithMemoryTransport):
         self.assertContainsRe(log, r"--> True")
         self.assertContainsRe(log, r"--> False")
 
-    def test_log_error_path(self):
+    def test_log_error_path(self) -> None:
         base_transport = self.get_transport("")
         logging_transport = transport.get_transport_from_url(
             "log+" + base_transport.base
@@ -103,7 +105,7 @@ class TestTransportLog(TestCaseWithMemoryTransport):
         self.assertContainsRe(log, r"get missing")
         self.assertContainsRe(log, r"--> ")
 
-    def test_clone_returns_logged_transport(self):
+    def test_clone_returns_logged_transport(self) -> None:
         base_transport = self.get_transport("")
         base_transport.mkdir("sub")
         logging_transport = transport.get_transport_from_url(
@@ -122,9 +124,13 @@ class DummyReadvTransport:
     # stub accepts the latency/upper_limit arguments as well as the core
     # (relpath, offsets) pair.
     def readv(
-        self, filename, offset_length_pairs, adjust_for_latency=False, upper_limit=None
-    ):
+        self,
+        filename: str,
+        offset_length_pairs: list[tuple[int, int]],
+        adjust_for_latency: bool = False,
+        upper_limit: int | None = None,
+    ) -> Iterator[tuple[int, bytes]]:
         yield (0, b"abcdefghij")
 
-    def abspath(self, path):
+    def abspath(self, path: str) -> str:
         return self.base + path

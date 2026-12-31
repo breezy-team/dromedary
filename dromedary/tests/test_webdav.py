@@ -24,7 +24,9 @@ suite that lives in ``dromedary/webdav/tests/``.
 import unittest
 
 
-def load_tests(loader, basic_tests, pattern):
+def load_tests(
+    loader: unittest.TestLoader, basic_tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
     """Delegate to the webdav test package's ``load_tests``."""
     from dromedary.webdav import tests as webdav_tests
 

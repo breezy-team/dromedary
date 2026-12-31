@@ -20,7 +20,7 @@ This does not change the transport behaviour at all, but provides all the
 stub functions to allow other decorators to be written easily.
 """
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import IO, TYPE_CHECKING
 
 from dromedary import (
@@ -161,7 +161,7 @@ class TransportDecorator(Transport):
         return self._decorated.list_dir(relpath)
 
     def _readv(
-        self, relpath: str, offsets: list[tuple[int, int]]
+        self, relpath: str, offsets: Sequence[tuple[int, int]]
     ) -> Iterator[tuple[int, bytes]]:
         """See Transport._readv."""
         return self._decorated._readv(relpath, offsets)

@@ -31,13 +31,13 @@ class _FakeTestCaseServer:
     _home_dir = os.getcwd()
 
 
-def _reset(sock):
+def _reset(sock: socket.socket) -> None:
     """Close sock so that the peer sees a connection reset."""
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
     sock.close()
 
 
-def _wait_readable(sock, timeout=10.0):
+def _wait_readable(sock: socket.socket, timeout: float = 10.0) -> None:
     """Block until sock is readable (e.g. has a pending connection or RST)."""
     r, _, _ = select.select([sock], [], [], timeout)
     if not r:
@@ -47,25 +47,25 @@ def _wait_readable(sock, timeout=10.0):
 class TestDroppedConnections(unittest.TestCase):
     """A client that goes away before the TLS handshake must not kill the server."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self.server = https_server.TestingThreadingHTTPSServer(
             ("127.0.0.1", 0),
             http_server.TestingHTTPRequestHandler,
-            _FakeTestCaseServer(),
+            _FakeTestCaseServer(),  # type: ignore[arg-type]
             ssl_certs.build_path("server_without_pass.key"),
             ssl_certs.build_path("server.crt"),
         )
         self.addCleanup(self.server.socket.close)
         self.server.serving = True
 
-    def connect(self):
-        host, port = self.server.server_address[:2]
-        sock = socket.create_connection((host, port))
+    def connect(self) -> socket.socket:
+        _host, port = self.server.server_address[:2]
+        sock = socket.create_connection(("127.0.0.1", port))
         self.addCleanup(sock.close)
         return sock
 
-    def test_reset_before_accept(self):
+    def test_reset_before_accept(self) -> None:
         bad = self.connect()
         bad_addr = bad.getsockname()
         _reset(bad)
@@ -82,7 +82,7 @@ class TestDroppedConnections(unittest.TestCase):
             self.addCleanup(request.close)
         self.assertEqual(good.getsockname(), addr)
 
-    def test_reset_before_handshake(self):
+    def test_reset_before_handshake(self) -> None:
         client = self.connect()
         request, addr = self.server.get_request()
         self.addCleanup(request.close)
@@ -90,18 +90,28 @@ class TestDroppedConnections(unittest.TestCase):
         _wait_readable(request)
         self.assertFalse(self.server.verify_request(request, addr))
 
-    def test_einval_in_wrap_socket_retried_on_macos(self):
+    def test_einval_in_wrap_socket_retried_on_macos(self) -> None:
         self.connect()
         second = self.connect()
         orig_wrap = ssl.SSLContext.wrap_socket
         calls = 0
 
-        def wrap_once_einval(ctx, *args, **kwargs):
+        def wrap_once_einval(
+            ctx: ssl.SSLContext,
+            sock: socket.socket,
+            server_side: bool,
+            do_handshake_on_connect: bool,
+        ) -> ssl.SSLSocket:
             nonlocal calls
             calls += 1
             if calls == 1:
                 raise OSError(errno.EINVAL, "Invalid argument")
-            return orig_wrap(ctx, *args, **kwargs)
+            return orig_wrap(
+                ctx,
+                sock,
+                server_side=server_side,
+                do_handshake_on_connect=do_handshake_on_connect,
+            )
 
         with (
             mock.patch.object(sys, "platform", "darwin"),
@@ -114,7 +124,7 @@ class TestDroppedConnections(unittest.TestCase):
         self.assertEqual(1, len(self.server.clients))
         self.assertEqual(second.getsockname(), self.server.clients[0][1])
 
-    def test_einval_in_wrap_socket_propagates_off_macos(self):
+    def test_einval_in_wrap_socket_propagates_off_macos(self) -> None:
         self.connect()
         try:
             with (
@@ -132,7 +142,7 @@ class TestDroppedConnections(unittest.TestCase):
                 sock.close()
         self.assertEqual(errno.EINVAL, cm.exception.errno)
 
-    def test_verify_request_handles_peer_gone_oserror(self):
+    def test_verify_request_handles_peer_gone_oserror(self) -> None:
         for err in (errno.ECONNRESET, errno.ENOTCONN):
             with self.subTest(errno=err):
                 request = mock.Mock()
@@ -141,7 +151,7 @@ class TestDroppedConnections(unittest.TestCase):
                     self.server.verify_request(request, ("127.0.0.1", 12345))
                 )
 
-    def test_einval_in_verify_request_is_not_swallowed(self):
+    def test_einval_in_verify_request_is_not_swallowed(self) -> None:
         request = mock.Mock()
         request.do_handshake.side_effect = OSError(errno.EINVAL, "Invalid argument")
         with (
@@ -151,7 +161,7 @@ class TestDroppedConnections(unittest.TestCase):
             self.server.verify_request(request, ("127.0.0.1", 12345))
         self.assertEqual(errno.EINVAL, cm.exception.errno)
 
-    def test_einval_in_context_setup_is_not_swallowed(self):
+    def test_einval_in_context_setup_is_not_swallowed(self) -> None:
         with (
             mock.patch.object(sys, "platform", "darwin"),
             mock.patch.object(

@@ -22,6 +22,15 @@ import os
 import re
 import tempfile
 import unittest
+from collections.abc import Callable, Iterable, Iterator, Sequence, Sized
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from dromedary import Server, Transport
+
+    _TestCaseBase = unittest.TestCase
+else:
+    _TestCaseBase = object
 
 
 class TestNotApplicable(
@@ -47,7 +56,7 @@ _PROXY_ENV_VARS = (
 )
 
 
-def isolate_proxy_env(test_case):
+def isolate_proxy_env(test_case: unittest.TestCase) -> None:
     """Clear proxy env vars for the duration of a test.
 
     Some build environments (notably Debian's pybuild, which sets
@@ -66,7 +75,9 @@ def isolate_proxy_env(test_case):
             test_case.addCleanup(os.environ.__setitem__, name, original)
 
 
-def _iter_test_cases(suite_or_case):
+def _iter_test_cases(
+    suite_or_case: unittest.TestCase | unittest.TestSuite,
+) -> Iterator[unittest.TestCase]:
     """Yield individual TestCase leaves from a TestSuite or TestCase."""
     if isinstance(suite_or_case, unittest.TestCase):
         yield suite_or_case
@@ -75,7 +86,11 @@ def _iter_test_cases(suite_or_case):
         yield from _iter_test_cases(child)
 
 
-def multiply_tests(tests, scenarios, result):
+def multiply_tests(
+    tests: unittest.TestCase | unittest.TestSuite,
+    scenarios: Iterable[tuple[str, dict[str, Any]]],
+    result: unittest.TestSuite,
+) -> unittest.TestSuite:
     """Multiply tests by scenarios, adding them to result.
 
     Uses ``testscenarios.apply_scenarios`` to produce the per-scenario
@@ -92,25 +107,25 @@ def multiply_tests(tests, scenarios, result):
 class Feature:
     """A feature that may or may not be available."""
 
-    def available(self):
+    def available(self) -> bool:
         try:
             return self._probe()
         except Exception:
             return False
 
-    def _probe(self):
+    def _probe(self) -> bool:
         raise NotImplementedError
 
 
 class _Win32Feature(Feature):
-    def _probe(self):
+    def _probe(self) -> bool:
         import sys
 
         return sys.platform == "win32"
 
 
 class _ParamikoFeature(Feature):
-    def _probe(self):
+    def _probe(self) -> bool:
         import importlib.util
 
         return importlib.util.find_spec("paramiko") is not None
@@ -120,36 +135,46 @@ win32_feature = _Win32Feature()
 paramiko = _ParamikoFeature()
 
 
-class _AssertHelpersMixin:
+class _AssertHelpersMixin(_TestCaseBase):
     """Extra assertion methods for dromedary tests."""
 
-    def assertStartsWith(self, s, prefix, msg=None):
+    def assertStartsWith(  # type: ignore[override]
+        self, s: str, prefix: str, msg: str | None = None
+    ) -> None:
         if not s.startswith(prefix):
             if msg is None:
                 msg = f"{s!r} does not start with {prefix!r}"
             raise AssertionError(msg)
 
-    def assertEndsWith(self, s, suffix, msg=None):
+    def assertEndsWith(  # type: ignore[override]
+        self, s: str, suffix: str, msg: str | None = None
+    ) -> None:
         if not s.endswith(suffix):
             if msg is None:
                 msg = f"{s!r} does not end with {suffix!r}"
             raise AssertionError(msg)
 
-    def assertLength(self, expected, container):
+    def assertLength(self, expected: int, container: Sized) -> None:
         if len(container) != expected:
             raise AssertionError(
                 f"Expected length {expected}, got {len(container)}: {container!r}"
             )
 
-    def assertListRaises(self, exc_type, callable, *args, **kwargs):
+    def assertListRaises(
+        self,
+        exc_type: type[BaseException] | tuple[type[BaseException], ...],
+        callable: Callable[..., Iterable[Any]],
+        *args: object,
+        **kwargs: object,
+    ) -> None:
         """Assert that fully consuming an iterator raises the given exception."""
         try:
             list(callable(*args, **kwargs))
         except exc_type:
             return
-        raise AssertionError(f"{exc_type.__name__} not raised")
+        raise AssertionError(f"{exc_type!r} not raised")
 
-    def assertTransportMode(self, transport, path, mode):
+    def assertTransportMode(self, transport: "Transport", path: str, mode: int) -> None:
         """Assert a file's mode bits via transport.stat()."""
         actual_mode = transport.stat(path).st_mode & 0o777
         if actual_mode != mode:
@@ -157,7 +182,9 @@ class _AssertHelpersMixin:
                 f"mode mismatch for {path!r}: expected {mode:o}, got {actual_mode:o}"
             )
 
-    def assertEqualDiff(self, expected, actual, msg=None):
+    def assertEqualDiff(
+        self, expected: str | bytes, actual: str | bytes, msg: str | None = None
+    ) -> None:
         """Assert two values are equal; on failure print a diff."""
         if expected == actual:
             return
@@ -185,22 +212,26 @@ class _AssertHelpersMixin:
         )
         raise AssertionError(f"{msg + chr(10) if msg else ''}values not equal:\n{diff}")
 
-    def overrideAttr(self, obj, attr_name, new_value=None):
+    def overrideAttr(
+        self, obj: object, attr_name: str, new_value: object = None
+    ) -> None:
         """Temporarily replace an attribute, restoring it after the test."""
         old_value = getattr(obj, attr_name)
         if new_value is not None:
             setattr(obj, attr_name, new_value)
         self.addCleanup(setattr, obj, attr_name, old_value)
 
-    def recordCalls(self, obj, attr_name):
+    def recordCalls(
+        self, obj: object, attr_name: str
+    ) -> list[tuple[tuple[object, ...], dict[str, object]]]:
         """Replace a callable with a wrapper that records calls.
 
         Returns the list of call records. Restores the original after the test.
         """
-        calls = []
+        calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
         orig = getattr(obj, attr_name)
 
-        def recorder(*args, **kwargs):
+        def recorder(*args: object, **kwargs: object) -> object:
             calls.append((args, kwargs))
             return orig(*args, **kwargs)
 
@@ -212,7 +243,7 @@ class _AssertHelpersMixin:
 class TestCase(_AssertHelpersMixin, unittest.TestCase):
     """Base test case for dromedary tests with extra assertion helpers."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self._log_stream = io.StringIO()
         self._log_handler = logging.StreamHandler(self._log_stream)
@@ -222,34 +253,34 @@ class TestCase(_AssertHelpersMixin, unittest.TestCase):
         dromedary_logger.setLevel(logging.DEBUG)
         self.addCleanup(dromedary_logger.removeHandler, self._log_handler)
 
-    def get_log(self):
+    def get_log(self) -> str:
         """Return captured log output."""
         return self._log_stream.getvalue()
 
-    def log(self, *args):
+    def log(self, *args: object) -> None:
         """Append a message to the captured test log."""
         if len(args) == 1:
             msg = args[0]
         else:
-            msg = args[0] % args[1:]
+            msg = str(args[0]) % args[1:]
         self._log_stream.write(str(msg) + "\n")
 
-    def start_server(self, server):
+    def start_server(self, server: "Server") -> None:
         """Start a test server, registering cleanup to stop it."""
         server.start_server()
         self.addCleanup(server.stop_server)
 
-    def requireFeature(self, feature):
+    def requireFeature(self, feature: Feature) -> None:
         """Skip test if feature is not available."""
         if not feature.available():
             raise unittest.SkipTest(f"Feature not available: {feature!r}")
 
-    def assertContainsRe(self, haystack, needle, flags=0):
+    def assertContainsRe(self, haystack: str, needle: str, flags: int = 0) -> None:
         """Assert that a string matches a regular expression."""
         if not re.search(needle, haystack, flags):
             raise AssertionError(f"pattern {needle!r} not found in {haystack!r}")
 
-    def overrideEnv(self, name, new_value):
+    def overrideEnv(self, name: str, new_value: str | None) -> None:
         """Temporarily override an environment variable."""
         old_value = os.environ.get(name)
         if new_value is None:
@@ -257,7 +288,7 @@ class TestCase(_AssertHelpersMixin, unittest.TestCase):
         else:
             os.environ[name] = new_value
 
-        def restore():
+        def restore() -> None:
             if old_value is None:
                 os.environ.pop(name, None)
             else:
@@ -266,7 +297,7 @@ class TestCase(_AssertHelpersMixin, unittest.TestCase):
         self.addCleanup(restore)
 
     @staticmethod
-    def _adjust_url(base, relpath):
+    def _adjust_url(base: str, relpath: str | None) -> str:
         """Get a URL for the transport, adjusted by relpath."""
         if relpath is not None and relpath != ".":
             if not base.endswith("/"):
@@ -288,7 +319,7 @@ class TestCaseInTempDir(TestCase):
     up after each test.
     """
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self._original_dir = os.getcwd()
         # Resolve symlinks so `_tempdir` matches `os.getcwd()` after `chdir`.
@@ -299,18 +330,18 @@ class TestCaseInTempDir(TestCase):
         os.chdir(self._tempdir)
         self.addCleanup(self._cleanup_tempdir)
 
-    def _cleanup_tempdir(self):
+    def _cleanup_tempdir(self) -> None:
         os.chdir(self._original_dir)
         import shutil
 
         shutil.rmtree(self._tempdir, ignore_errors=True)
 
     @property
-    def test_dir(self):
+    def test_dir(self) -> str:
         """The path to the temporary directory for this test."""
         return self._tempdir
 
-    def build_tree(self, shape, line_endings="binary"):
+    def build_tree(self, shape: Sequence[str], line_endings: str = "binary") -> None:
         """Build a test tree of local files and directories under cwd.
 
         shape is a sequence of file specifications. If the final
@@ -330,7 +361,7 @@ class TestCaseInTempDir(TestCase):
                 with open(name, "wb") as f:
                     f.write(content)
 
-    def build_tree_contents(self, entries):
+    def build_tree_contents(self, entries: Iterable[tuple[str, bytes]]) -> None:
         """Build a tree with explicit file contents under cwd."""
         for name, content in entries:
             with open(name, "wb") as f:
@@ -343,7 +374,7 @@ class TestCaseWithMemoryTransport(TestCase):
     Provides get_transport() to obtain a memory transport for testing.
     """
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         from dromedary.memory import MemoryServer
 
@@ -351,7 +382,7 @@ class TestCaseWithMemoryTransport(TestCase):
         self._memory_server.start_server()
         self.addCleanup(self._memory_server.stop_server)
 
-    def get_transport(self, relpath=""):
+    def get_transport(self, relpath: str = "") -> "Transport":
         """Return a memory transport for testing."""
         import dromedary
 
@@ -365,7 +396,7 @@ class TestCaseWithMemoryTransport(TestCase):
 class TestCaseWithTransport(TestCaseInTempDir):
     """A test case that provides transport access to a temporary directory."""
 
-    def get_transport(self, relpath=""):
+    def get_transport(self, relpath: str = "") -> "Transport":
         """Return a local transport for the test's temporary directory."""
         from dromedary import get_transport_from_path
 

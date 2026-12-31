@@ -23,6 +23,9 @@ from typing import Any
 class HookPoint:
     """A named hook point that maintains a list of callbacks."""
 
+    # Only set on hook points that support breezy's lazy hook installation.
+    lazy_key: tuple[str, str, str]
+
     def __init__(
         self,
         name: str,

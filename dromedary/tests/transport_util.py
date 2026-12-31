@@ -26,17 +26,17 @@ from . import test_sftp_transport  # type: ignore[attr-defined]
 class TestCaseWithConnectionHookedTransport(test_sftp_transport.TestCaseWithSFTPServer):
     """Test case that tracks transport connections using hooks."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         """Set up the test case with connection tracking."""
         super().setUp()
         self.reset_connections()
 
-    def start_logging_connections(self):
+    def start_logging_connections(self) -> None:
         """Start logging transport connections using transport hooks."""
         Transport.hooks.install_named_hook(
             "post_connect", self.connections.append, None
         )
 
-    def reset_connections(self):
+    def reset_connections(self) -> None:
         """Reset the connections list to start fresh tracking."""
-        self.connections = []
+        self.connections: list[Transport] = []

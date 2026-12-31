@@ -21,7 +21,7 @@ and then delegates it.
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from typing import IO, TYPE_CHECKING
 
 from dromedary import Transport, decorator
@@ -158,7 +158,7 @@ class TransportTraceDecorator(decorator.TransportDecorator):
     def readv(
         self,
         relpath: str,
-        offsets: list[tuple[int, int]],
+        offsets: Sequence[tuple[int, int]],
         adjust_for_latency: bool = False,
         upper_limit: int | None = None,
     ) -> Iterator[tuple[int, bytes]]:
