@@ -729,7 +729,9 @@ fn wrap_response_body(url: String, mut resp: HttpResponse) -> Result<(u16, HttpR
 /// straightforward translation.
 fn response_err_to_transport_err(err: ResponseError) -> Error {
     match err {
-        ResponseError::InvalidResponse { path, msg } => Error::InvalidHttpResponse { path, msg },
+        ResponseError::InvalidResponse { path, msg, .. } => {
+            Error::InvalidHttpResponse { path, msg }
+        }
         ResponseError::InvalidHttpRange { path, range, msg } => {
             Error::InvalidHttpRange { path, range, msg }
         }
@@ -776,9 +778,9 @@ fn client_err_to_transport_err(err: crate::http::client::ClientError) -> Error {
     match err {
         ClientError::InvalidRequest(msg) => {
             // The client tags messages with `bad URL:` when the
-            // failure is the URL itself (request URL or proxy URL
-            // shape) — those map to InvalidURL on the Python side
-            // rather than the more generic InvalidHttpResponse.
+            // failure is the request URL itself; those map to
+            // InvalidURL on the Python side rather than the more
+            // generic InvalidHttpResponse.
             if msg.starts_with("bad URL") {
                 Error::UrlError(url::ParseError::RelativeUrlWithoutBase)
             } else {
@@ -788,6 +790,7 @@ fn client_err_to_transport_err(err: crate::http::client::ClientError) -> Error {
                 }
             }
         }
+        ClientError::InvalidProxy(proxy) => Error::InvalidProxy(proxy),
         ClientError::Io(e) => Error::Io(e),
         ClientError::Transport(e) => {
             // Classify: protocol-level parse errors (bad HTTP

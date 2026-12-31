@@ -102,8 +102,8 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
             #     foo/bar
             # win32 needs to use the Unicode APIs. so we require the
             # paths to be utf8 (Linux just uses bytestreams)
-            thispath = path.decode("utf8")
-            if path.startswith("/"):
+            thispath = path.decode("utf8") if isinstance(path, bytes) else path
+            if thispath.startswith("/"):
                 # Abspath H:/foo/bar
                 return os.path.normpath(thispath[1:])
             else:
@@ -127,13 +127,7 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
         path = self._realpath(path)
         try:
             out = []
-            # TODO: win32 incorrectly lists paths with non-ascii if path is not
-            # unicode. However on unix the server should only deal with
-            # bytestreams and posix.listdir does the right thing
-            if sys.platform == "win32":
-                flist = [f.encode("utf8") for f in os.listdir(path)]
-            else:
-                flist = os.listdir(path)
+            flist = os.listdir(path)
             for fname in flist:
                 attr = paramiko.SFTPAttributes.from_stat(
                     os.stat(osutils.pathjoin(path, fname))

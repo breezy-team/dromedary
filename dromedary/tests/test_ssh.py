@@ -62,6 +62,19 @@ class TestConnectionErrors(unittest.TestCase):
                 vendor.spawn_sftp(None, "example.com")
         self.assertEqual("", cm.exception.port)
 
+    def test_subprocess_connect_ssh_names_command(self):
+        vendor = _ssh_rs.OpenSSHSubprocessVendor()
+        with tempfile.TemporaryDirectory() as d:
+            vendor.executable_path = os.path.join(d, "no-such-ssh")
+            with self.assertRaises(SocketConnectionError) as cm:
+                vendor.connect_ssh(None, "example.com", ["my brz", "serve"], 2222)
+        self.assertTrue(
+            str(cm.exception).startswith(
+                "Unable to invoke remote bzr (ran ''my brz' serve') on example.com:2222"
+            ),
+            str(cm.exception),
+        )
+
     @unittest.skipIf(sys.platform == "win32", "SFTPClient takes an fd")
     def test_sftp_peer_gone(self):
         ours, theirs = socket.socketpair()

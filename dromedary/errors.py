@@ -268,9 +268,12 @@ class InvalidHttpResponse(TransportError):
         path: str,
         msg: str,
         orig_error: str | BaseException | None = None,
-        headers: dict[str, str] | None = None,
+        headers: list[tuple[str, str]] | None = None,
     ) -> None:
-        """Initialize with the path, message, original error and headers."""
+        """Initialize with the path, message, original error and headers.
+
+        ``headers`` is a list of (name, value) pairs.
+        """
         self.path = path
         if orig_error is None:
             orig_error = ""
@@ -290,7 +293,7 @@ class UnexpectedHttpStatus(InvalidHttpResponse):
         path: str,
         code: int,
         extra: str | None = None,
-        headers: dict[str, str] | None = None,
+        headers: list[tuple[str, str]] | None = None,
     ) -> None:
         """Initialize with the path, HTTP status code, optional extra and headers."""
         self.path = path

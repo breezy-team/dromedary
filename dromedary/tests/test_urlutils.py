@@ -902,6 +902,20 @@ class TestDeriveToLocation(TestCase):
         self.assertEqual("bar", derive("bzr+ssh://foo/bar"))
         self.assertEqual("foo-bar", derive("lp:foo-bar"))
 
+    def test_to_location_trailing_slash(self):
+        derive = urlutils.derive_to_location
+        self.assertEqual("bar", derive("http://foo/bar/"))
+        self.assertEqual("bar", derive("../bar//"))
+
+    def test_to_location_strips_dot_git(self):
+        """``.git`` suffix is stripped from derived branch names."""
+        derive = urlutils.derive_to_location
+        self.assertEqual("django-openid", derive("git://host/django-openid.git"))
+        self.assertEqual("project", derive("https://github.com/you/project.git"))
+        self.assertEqual("project", derive("project.git"))
+        # Make sure ``.git`` alone is not stripped away to nothing.
+        self.assertEqual(".git", derive(".git"))
+
 
 class TestRebaseURL(TestCase):
     """Test the behavior of rebase_url."""

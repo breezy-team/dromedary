@@ -98,7 +98,9 @@ impl InFile for PyInFile {
 
 fn response_err_to_py(err: ResponseError) -> PyErr {
     match err {
-        ResponseError::InvalidResponse { path, msg } => InvalidHttpResponse::new_err((path, msg)),
+        ResponseError::InvalidResponse { path, msg, headers } => {
+            InvalidHttpResponse::new_err((path, msg, None::<String>, headers))
+        }
         ResponseError::InvalidHttpRange { path, range, msg } => {
             InvalidHttpRange::new_err((path, range, msg))
         }

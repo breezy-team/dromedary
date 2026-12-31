@@ -16,6 +16,7 @@ url = { workspace = true }
 log = { workspace = true }
 russh = { version = "0.66", optional = true }
 lazy_static = "1"
+shlex = "2"
 
 [features]
 default = ["russh", "webdav"]
