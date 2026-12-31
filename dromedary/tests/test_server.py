@@ -21,13 +21,15 @@ import socket
 import socketserver
 import sys
 import threading
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import dromedary
 from dromedary import chroot, pathfilter, urlutils
 from dromedary.cethread import CatchingExceptionThread
 
 
-def connect_socket(address):
+def connect_socket(address: tuple[str, int]) -> socket.socket:
     """Connect to the given address, trying all results from getaddrinfo."""
     err = OSError("getaddrinfo returns an empty list")
     host, port = address
@@ -46,10 +48,18 @@ def connect_socket(address):
 
 
 # Set by test frameworks to enable debug output for thread operations.
-debug_threads_hook = None
+debug_threads_hook: Callable[[], bool] | None = None
+
+_Request = socket.socket | tuple[bytes, socket.socket]
+_IgnoredExceptions = Callable[[BaseException], bool] | type[Exception] | None
+
+if TYPE_CHECKING:
+    _TCPServerBase = socketserver.TCPServer
+else:
+    _TCPServerBase = object
 
 
-def debug_threads():
+def debug_threads() -> bool:
     """Return True if thread debugging is enabled."""
     if debug_threads_hook is not None:
         return debug_threads_hook()
@@ -68,11 +78,11 @@ class TestServer(dromedary.Server):
     that we want bzr transports to take advantage of.
     """
 
-    def get_url(self):
+    def get_url(self) -> str:
         """Return a url for this server."""
         raise NotImplementedError
 
-    def get_bogus_url(self):
+    def get_bogus_url(self) -> str:
         """Return a url for this protocol, that will fail to connect."""
         raise NotImplementedError
 
@@ -80,46 +90,46 @@ class TestServer(dromedary.Server):
 class LocalURLServer(TestServer):
     """A pretend server for local transports, using file:// urls."""
 
-    def start_server(self):
+    def start_server(self) -> None:
         pass
 
-    def get_url(self):
+    def get_url(self) -> str:
         return urlutils.local_path_to_url("")
 
 
 class DecoratorServer(TestServer):
     """Server for the TransportDecorator for testing with."""
 
-    def start_server(self, server=None):
+    def start_server(self, server: TestServer | None = None) -> None:
         if server is not None:
             self._made_server = False
-            self._server = server
+            self._server: TestServer = server
         else:
             self._made_server = True
             self._server = LocalURLServer()
             self._server.start_server()
 
-    def stop_server(self):
+    def stop_server(self) -> None:
         if self._made_server:
             self._server.stop_server()
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         raise NotImplementedError(self.get_decorator_class)
 
-    def get_url_prefix(self):
+    def get_url_prefix(self) -> str:
         return self.get_decorator_class()._get_url_prefix()
 
-    def get_bogus_url(self):
+    def get_bogus_url(self) -> str:
         return self.get_url_prefix() + self._server.get_bogus_url()
 
-    def get_url(self):
+    def get_url(self) -> str:
         return self.get_url_prefix() + self._server.get_url()
 
 
 class BrokenRenameServer(DecoratorServer):
     """Server for the BrokenRenameTransportDecorator for testing with."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import brokenrename
 
         return brokenrename.BrokenRenameTransportDecorator
@@ -128,7 +138,7 @@ class BrokenRenameServer(DecoratorServer):
 class FakeNFSServer(DecoratorServer):
     """Server for the FakeNFSTransportDecorator for testing with."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import fakenfs
 
         return fakenfs.FakeNFSTransportDecorator
@@ -137,7 +147,7 @@ class FakeNFSServer(DecoratorServer):
 class FakeVFATServer(DecoratorServer):
     """A server that suggests connections through FakeVFATTransportDecorator."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import fakevfat
 
         return fakevfat.FakeVFATTransportDecorator
@@ -146,7 +156,7 @@ class FakeVFATServer(DecoratorServer):
 class LogDecoratorServer(DecoratorServer):
     """Server for testing."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import log
 
         return log.TransportLogDecorator
@@ -155,7 +165,7 @@ class LogDecoratorServer(DecoratorServer):
 class ReadonlyServer(DecoratorServer):
     """Server for the ReadonlyTransportDecorator for testing with."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import readonly
 
         return readonly.ReadonlyTransportDecorator
@@ -164,7 +174,7 @@ class ReadonlyServer(DecoratorServer):
 class TraceServer(DecoratorServer):
     """Server for the TransportTraceDecorator for testing with."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import trace
 
         return trace.TransportTraceDecorator
@@ -173,19 +183,19 @@ class TraceServer(DecoratorServer):
 class UnlistableServer(DecoratorServer):
     """Server for the UnlistableTransportDecorator for testing with."""
 
-    def get_decorator_class(self):
+    def get_decorator_class(self) -> type[Any]:
         from dromedary import unlistable
 
         return unlistable.UnlistableTransportDecorator
 
 
 class TestingPathFilteringServer(pathfilter.PathFilteringServer):
-    def __init__(self):
+    def __init__(self) -> None:
         """TestingPathFilteringServer is not usable until start_server
         is called.
         """
 
-    def start_server(self, backing_server=None):
+    def start_server(self, backing_server: TestServer | None = None) -> None:
         """Setup the Chroot on backing_server."""
         if backing_server is not None:
             self.backing_transport = dromedary.get_transport_from_url(
@@ -197,16 +207,16 @@ class TestingPathFilteringServer(pathfilter.PathFilteringServer):
         self.filter_func = lambda x: "added-by-filter/" + x
         super().start_server()
 
-    def get_bogus_url(self):
+    def get_bogus_url(self) -> str:
         raise NotImplementedError
 
 
 class TestingChrootServer(chroot.ChrootServer):
-    def __init__(self):
+    def __init__(self) -> None:
         """TestingChrootServer is not usable until start_server is called."""
-        super().__init__(None)
+        super().__init__(None)  # type: ignore[arg-type]
 
-    def start_server(self, backing_server=None):
+    def start_server(self, backing_server: TestServer | None = None) -> None:
         """Setup the Chroot on backing_server."""
         if backing_server is not None:
             self.backing_transport = dromedary.get_transport_from_url(
@@ -216,12 +226,12 @@ class TestingChrootServer(chroot.ChrootServer):
             self.backing_transport = dromedary.get_transport_from_path(".")
         super().start_server()
 
-    def get_bogus_url(self):
+    def get_bogus_url(self) -> str:
         raise NotImplementedError
 
 
 class TestThread(CatchingExceptionThread):
-    def join(self, timeout=5):
+    def join(self, timeout: float | None = 5) -> None:
         """Overrides to use a default timeout.
 
         The default timeout is set to 5 and should expire only when a thread
@@ -240,25 +250,25 @@ class TestThread(CatchingExceptionThread):
             sys.stderr.write(f"thread {self.name} hung\n")
 
 
-class TestingTCPServerMixin:
+class TestingTCPServerMixin(_TCPServerBase):
     """Mixin to support running socketserver.TCPServer in a thread.
 
     Tests are connecting from the main thread, the server has to be run in a
     separate thread.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.started = threading.Event()
-        self.serving = None
+        self.serving = False
         self.stopped = threading.Event()
-        self.clients = []
-        self.ignored_exceptions = None
+        self.clients: list[tuple[Any, ...]] = []
+        self.ignored_exceptions: _IgnoredExceptions = None
 
-    def server_bind(self):
+    def server_bind(self) -> None:
         self.socket.bind(self.server_address)
         self.server_address = self.socket.getsockname()
 
-    def serve(self):
+    def serve(self) -> None:
         self.serving = True
         self.started.set()
         try:
@@ -268,7 +278,7 @@ class TestingTCPServerMixin:
         finally:
             self.stopped.set()
 
-    def handle_request(self):
+    def handle_request(self) -> None:
         """Handle one request.
 
         The python version swallows some socket exceptions and we don't use
@@ -283,10 +293,10 @@ class TestingTCPServerMixin:
         else:
             self.close_request(request)
 
-    def get_request(self):
+    def get_request(self) -> tuple[Any, Any]:
         return self.socket.accept()
 
-    def verify_request(self, request, client_address):
+    def verify_request(self, request: _Request, client_address: object) -> bool:
         """Verify the request.
 
         Return True if we should proceed with this request, False if we should
@@ -295,7 +305,7 @@ class TestingTCPServerMixin:
         """
         return self.serving
 
-    def handle_error(self, request, client_address):
+    def handle_error(self, request: _Request, client_address: object) -> None:
         # Stop serving and re-raise the last exception seen
         self.serving = False
         # We call close_request manually, because we are going to raise an
@@ -308,7 +318,7 @@ class TestingTCPServerMixin:
         self.close_request(request)
         raise
 
-    def ignored_exceptions_during_shutdown(self, e):
+    def ignored_exceptions_during_shutdown(self, e: BaseException) -> bool:
         if sys.platform == "win32":
             accepted_errnos = [
                 errno.EBADF,
@@ -328,12 +338,15 @@ class TestingTCPServerMixin:
             ]
         return bool(isinstance(e, socket.error) and e.errno in accepted_errnos)
 
-    def stop_client_connections(self):
+    def stop_client_connections(self) -> None:
         while self.clients:
             c = self.clients.pop()
             self.shutdown_client(c)
 
-    def shutdown_socket(self, sock):
+    def shutdown_client(self, client: tuple[Any, ...]) -> None:
+        raise NotImplementedError(self.shutdown_client)
+
+    def shutdown_socket(self, sock: socket.socket) -> None:
         """Properly shutdown a socket.
 
         This should be called only when no other thread is trying to use the
@@ -343,16 +356,18 @@ class TestingTCPServerMixin:
             sock.shutdown(socket.SHUT_RDWR)
             sock.close()
         except Exception as e:
-            if self.ignored_exceptions(e):
+            if self.ignored_exceptions is not None and self.ignored_exceptions(e):
                 pass
             else:
                 raise
 
-    def set_ignored_exceptions(self, thread, ignored_exceptions):
+    def set_ignored_exceptions(
+        self, thread: CatchingExceptionThread, ignored_exceptions: _IgnoredExceptions
+    ) -> None:
         self.ignored_exceptions = ignored_exceptions
         thread.set_ignored_exceptions(self.ignored_exceptions)
 
-    def _pending_exception(self, thread):
+    def _pending_exception(self, thread: CatchingExceptionThread) -> None:
         """Raise server uncaught exception.
 
         Daughter classes can override this if they use daughter threads.
@@ -361,37 +376,50 @@ class TestingTCPServerMixin:
 
 
 class TestingTCPServer(TestingTCPServerMixin, socketserver.TCPServer):
-    def __init__(self, server_address, request_handler_class):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+    ) -> None:
         TestingTCPServerMixin.__init__(self)
         socketserver.TCPServer.__init__(self, server_address, request_handler_class)
 
-    def get_request(self):
+    def get_request(self) -> tuple[Any, Any]:
         """Get the request and client address from the socket."""
         sock, addr = TestingTCPServerMixin.get_request(self)
         self.clients.append((sock, addr))
         return sock, addr
 
-    def shutdown_client(self, client):
+    def shutdown_client(self, client: tuple[Any, ...]) -> None:
         sock, _addr = client
         self.shutdown_socket(sock)
 
 
 class TestingThreadingTCPServer(TestingTCPServerMixin, socketserver.ThreadingTCPServer):
-    def __init__(self, server_address, request_handler_class):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+    ) -> None:
         TestingTCPServerMixin.__init__(self)
         socketserver.ThreadingTCPServer.__init__(
             self, server_address, request_handler_class
         )
 
-    def get_request(self):
+    def get_request(self) -> tuple[Any, Any]:
         """Get the request and client address from the socket."""
         sock, addr = TestingTCPServerMixin.get_request(self)
         self.clients.append((sock, addr, None))
         return sock, addr
 
-    def process_request_thread(
-        self, started, detached, stopped, request, client_address
-    ):
+    def process_request_thread(  # type: ignore[override]
+        self,
+        started: threading.Event,
+        detached: threading.Event,
+        stopped: threading.Event,
+        request: _Request,
+        client_address: object,
+    ) -> None:
         started.set()
         detached.wait()
         socketserver.ThreadingTCPServer.process_request_thread(
@@ -400,7 +428,7 @@ class TestingThreadingTCPServer(TestingTCPServerMixin, socketserver.ThreadingTCP
         self.close_request(request)
         stopped.set()
 
-    def process_request(self, request, client_address):
+    def process_request(self, request: _Request, client_address: object) -> None:
         """Start a new thread to process the request."""
         started = threading.Event()
         detached = threading.Event()
@@ -421,7 +449,7 @@ class TestingThreadingTCPServer(TestingTCPServerMixin, socketserver.ThreadingTCP
             sys.stderr.write(f"Client thread {t.name} started\n")
         detached.set()
 
-    def shutdown_client(self, client):
+    def shutdown_client(self, client: tuple[Any, ...]) -> None:
         sock, _addr, connection_thread = client
         self.shutdown_socket(sock)
         if connection_thread is not None:
@@ -431,13 +459,15 @@ class TestingThreadingTCPServer(TestingTCPServerMixin, socketserver.ThreadingTCP
                 )
             connection_thread.join()
 
-    def set_ignored_exceptions(self, thread, ignored_exceptions):
+    def set_ignored_exceptions(
+        self, thread: CatchingExceptionThread, ignored_exceptions: _IgnoredExceptions
+    ) -> None:
         TestingTCPServerMixin.set_ignored_exceptions(self, thread, ignored_exceptions)
         for _sock, _addr, connection_thread in self.clients:
             if connection_thread is not None:
                 connection_thread.set_ignored_exceptions(self.ignored_exceptions)
 
-    def _pending_exception(self, thread):
+    def _pending_exception(self, thread: CatchingExceptionThread) -> None:
         for _sock, _addr, connection_thread in self.clients:
             if connection_thread is not None:
                 connection_thread.pending_exception()
@@ -447,20 +477,25 @@ class TestingThreadingTCPServer(TestingTCPServerMixin, socketserver.ThreadingTCP
 class TestingTCPServerInAThread(dromedary.Server):
     """A server in a thread that re-raise thread exceptions."""
 
-    def __init__(self, server_address, server_class, request_handler_class):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        server_class: Callable[..., TestingTCPServerMixin],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+    ) -> None:
         self.server_class = server_class
         self.request_handler_class = request_handler_class
         self.host, self.port = server_address
-        self.server = None
-        self._server_thread = None
+        self.server: Any = None
+        self._server_thread: Any = None
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return f"{self.__class__.__name__}({self.host}:{self.port})"
 
-    def create_server(self):
+    def create_server(self) -> TestingTCPServerMixin:
         return self.server_class((self.host, self.port), self.request_handler_class)
 
-    def start_server(self):
+    def start_server(self) -> None:
         self.server = self.create_server()
         self._server_thread = TestThread(
             sync_event=self.server.started, target=self.run_server
@@ -474,10 +509,10 @@ class TestingTCPServerInAThread(dromedary.Server):
         self._server_thread.pending_exception()
         self._server_thread.set_sync_event(self.server.stopped)
 
-    def run_server(self):
+    def run_server(self) -> None:
         self.server.serve()
 
-    def stop_server(self):
+    def stop_server(self) -> None:
         if self.server is None:
             return
         try:
@@ -506,10 +541,10 @@ class TestingTCPServerInAThread(dromedary.Server):
         finally:
             self.server = None
 
-    def set_ignored_exceptions(self, ignored_exceptions):
+    def set_ignored_exceptions(self, ignored_exceptions: _IgnoredExceptions) -> None:
         """Install an exception handler for the server."""
         self.server.set_ignored_exceptions(self._server_thread, ignored_exceptions)
 
-    def pending_exception(self):
+    def pending_exception(self) -> None:
         """Raise uncaught exception in the server."""
         self.server._pending_exception(self._server_thread)

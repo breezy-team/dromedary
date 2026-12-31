@@ -29,7 +29,7 @@ from dromedary.tests import TestCase, TestCaseInTempDir, TestSkipped
 
 
 class TestUrlToPath(TestCase):
-    def test_basename(self):
+    def test_basename(self) -> None:
         # breezy.urlutils.basename
         # Test breezy.urlutils.split()
         basename = urlutils.basename
@@ -63,11 +63,11 @@ class TestUrlToPath(TestCase):
         self.assertEqual("foo", basename("path/../foo"))
         self.assertEqual("foo", basename("../path/foo"))
 
-    def test_normalize_url_files(self):
+    def test_normalize_url_files(self) -> None:
         # Test that local paths are properly normalized
         normalize_url = urlutils.normalize_url
 
-        def norm_file(expected, path):
+        def norm_file(expected: str, path: str) -> None:
             url = normalize_url(path)
             self.assertStartsWith(url, "file:///")
             if sys.platform == "win32":
@@ -97,7 +97,7 @@ class TestUrlToPath(TestCase):
         # it gets stripped off by ntpath.abspath
         norm_file("%27%20%3B/%3F%3A%40%26%3D%2B%24%2C%23", "' ;/?:@&=+$,#")
 
-    def test_normalize_url_hybrid(self):
+    def test_normalize_url_hybrid(self) -> None:
         # Anything with a scheme:// should be treated as a hybrid url
         # which changes what characters get escaped.
         normalize_url = urlutils.normalize_url
@@ -129,9 +129,9 @@ class TestUrlToPath(TestCase):
             normalize_url("http://host/%7Ebob%2525%2D%2E%5F"),
         )
 
-    def test_url_scheme_re(self):
+    def test_url_scheme_re(self) -> None:
         # Test paths that may be URLs
-        def test_one(url, scheme_and_path):
+        def test_one(url: str, scheme_and_path: tuple[str, str] | None) -> None:
             """Assert that _url_scheme_re correctly matches.
 
             :param scheme_and_path: The (scheme, path) that should be matched
@@ -167,7 +167,7 @@ class TestUrlToPath(TestCase):
         test_one("C://foo", None)
         test_one("ab://foo", ("ab", "ab://foo"))
 
-    def test_dirname(self):
+    def test_dirname(self) -> None:
         # Test breezy.urlutils.dirname()
         dirname = urlutils.dirname
         if sys.platform == "win32":
@@ -211,7 +211,7 @@ class TestUrlToPath(TestCase):
         self.assertEqual("path/..", dirname("path/../foo"))
         self.assertEqual("../path", dirname("../path/foo"))
 
-    def test_is_url(self):
+    def test_is_url(self) -> None:
         self.assertTrue(urlutils.is_url("http://foo/bar"))
         self.assertTrue(urlutils.is_url("bzr+ssh://foo/bar"))
         self.assertTrue(urlutils.is_url("lp:foo/bar"))
@@ -225,8 +225,8 @@ class TestUrlToPath(TestCase):
         self.assertFalse(urlutils.is_url("C:/foo"))
         self.assertFalse(urlutils.is_url("C:/foo/bar"))
 
-    def test_join(self):
-        def test(expected, *args):
+    def test_join(self) -> None:
+        def test(expected: str, *args: str) -> None:
             joined = urlutils.join(*args)
             self.assertEqual(expected, joined)
 
@@ -272,8 +272,8 @@ class TestUrlToPath(TestCase):
             urlutils.InvalidURLJoin, urlutils.join, "http://foo/a", "../../b"
         )
 
-    def test_joinpath(self):
-        def test(expected, *args):
+    def test_joinpath(self) -> None:
+        def test(expected: str, *args: str) -> None:
             joined = urlutils.joinpath(*args)
             self.assertEqual(expected, joined)
 
@@ -305,7 +305,7 @@ class TestUrlToPath(TestCase):
         self.assertRaises(urlutils.InvalidURLJoin, urlutils.joinpath, "/", "..")
         self.assertRaises(urlutils.InvalidURLJoin, urlutils.joinpath, "/", "/..")
 
-    def test_join_segment_parameters_raw(self):
+    def test_join_segment_parameters_raw(self) -> None:
         join_segment_parameters_raw = urlutils.join_segment_parameters_raw
         self.assertEqual("/somedir/path", join_segment_parameters_raw("/somedir/path"))
         self.assertEqual(
@@ -328,7 +328,7 @@ class TestUrlToPath(TestCase):
         )
         self.assertRaises(TypeError, join_segment_parameters_raw, "/somepath", 42)
 
-    def test_join_segment_parameters(self):
+    def test_join_segment_parameters(self) -> None:
         join_segment_parameters = urlutils.join_segment_parameters
         self.assertEqual("/somedir/path", join_segment_parameters("/somedir/path", {}))
         self.assertEqual(
@@ -371,7 +371,7 @@ class TestUrlToPath(TestCase):
             TypeError, join_segment_parameters, "/,key1=val1", {"foo": 42}
         )
 
-    def test_posix_local_path_to_url(self):
+    def test_posix_local_path_to_url(self) -> None:
         to_url = urlutils._posix_local_path_to_url
         self.assertEqual("file:///path/to/foo", to_url("/path/to/foo"))
 
@@ -385,7 +385,7 @@ class TestUrlToPath(TestCase):
         self.assertEqual("file:///path/to/r%C3%A4ksm%C3%B6rg%C3%A5s", result)
         self.assertIsInstance(result, str)
 
-    def test_posix_local_path_from_url(self):
+    def test_posix_local_path_from_url(self) -> None:
         from_url = urlutils._posix_local_path_from_url
         self.assertEqual("/path/to/foo", from_url("file:///path/to/foo"))
         self.assertEqual("/path/to/foo", from_url("file:///path/to/foo,branch=foo"))
@@ -409,7 +409,7 @@ class TestUrlToPath(TestCase):
             "file://remotehost/path/to/r%c3%a4ksm%c3%b6rg%c3%a5s",
         )
 
-    def test_win32_local_path_to_url(self):
+    def test_win32_local_path_to_url(self) -> None:
         to_url = urlutils._win32_local_path_to_url
         self.assertEqual("file:///C:/path/to/foo", to_url("C:/path/to/foo"))
         # BOGUS: on win32, ntpath.abspath will strip trailing
@@ -431,7 +431,7 @@ class TestUrlToPath(TestCase):
         self.assertEqual("file:///D:/path/to/r%C3%A4ksm%C3%B6rg%C3%A5s", result)
         self.assertIsInstance(result, str)
 
-    def test_win32_unc_path_to_url(self):
+    def test_win32_unc_path_to_url(self) -> None:
         self.requireFeature(features.win32_feature)
         to_url = urlutils._win32_local_path_to_url
         self.assertEqual("file://HOST/path", to_url(r"\\HOST\path"))
@@ -447,7 +447,7 @@ class TestUrlToPath(TestCase):
         # result is always `str`, matching `_posix_local_path_to_url` above.
         self.assertIsInstance(result, str)
 
-    def test_win32_local_path_from_url(self):
+    def test_win32_local_path_from_url(self) -> None:
         from_url = urlutils._win32_local_path_from_url
         self.assertEqual("C:/path/to/foo", from_url("file:///C|/path/to/foo"))
         self.assertEqual(
@@ -469,7 +469,7 @@ class TestUrlToPath(TestCase):
         # Not a valid _win32 url, no drive letter
         self.assertRaises(urlutils.InvalidURL, from_url, "file:///path/to/foo")
 
-    def test_win32_unc_path_from_url(self):
+    def test_win32_unc_path_from_url(self) -> None:
         from_url = urlutils._win32_local_path_from_url
         self.assertEqual("//HOST/path", from_url("file://HOST/path"))
         self.assertEqual("//HOST/path", from_url("file://HOST/path,branch=foo"))
@@ -482,7 +482,7 @@ class TestUrlToPath(TestCase):
         # check for file://C:/ instead of file:///C:/
         self.assertRaises(urlutils.InvalidURL, from_url, "file://C:/path")
 
-    def test_win32_extract_drive_letter(self):
+    def test_win32_extract_drive_letter(self) -> None:
         extract = urlutils._win32_extract_drive_letter
         self.assertEqual(("file:///C:", "/foo"), extract("file://", "/C:/foo"))
         self.assertEqual(("file:///d|", "/path"), extract("file://", "/d|/path"))
@@ -494,7 +494,7 @@ class TestUrlToPath(TestCase):
         self.assertRaises(urlutils.InvalidURL, extract, "file://", "/C")
         self.assertRaises(urlutils.InvalidURL, extract, "file://", "/C:ool")
 
-    def test_split(self):
+    def test_split(self) -> None:
         # Test breezy.urlutils.split()
         split = urlutils.split
         if sys.platform == "win32":
@@ -542,7 +542,7 @@ class TestUrlToPath(TestCase):
         self.assertEqual(("path/..", "foo"), split("path/../foo"))
         self.assertEqual(("../path", "foo"), split("../path/foo"))
 
-    def test_strip_segment_parameters(self):
+    def test_strip_segment_parameters(self) -> None:
         strip_segment_parameters = urlutils.strip_segment_parameters
         # Check relative references with absolute paths
         self.assertEqual("/some/path", strip_segment_parameters("/some/path"))
@@ -570,7 +570,7 @@ class TestUrlToPath(TestCase):
         )
         # TODO: Check full URLs as well as relative references
 
-    def test_split_segment_parameters_raw(self):
+    def test_split_segment_parameters_raw(self) -> None:
         split_segment_parameters_raw = urlutils.split_segment_parameters_raw
         # Check relative references with absolute paths
         self.assertEqual(("/some/path", []), split_segment_parameters_raw("/some/path"))
@@ -609,7 +609,7 @@ class TestUrlToPath(TestCase):
         )
         # TODO: Check full URLs as well as relative references
 
-    def test_split_segment_parameters(self):
+    def test_split_segment_parameters(self) -> None:
         split_segment_parameters = urlutils.split_segment_parameters
         # Check relative references with absolute paths
         self.assertEqual(("/some/path", {}), split_segment_parameters("/some/path"))
@@ -651,7 +651,7 @@ class TestUrlToPath(TestCase):
         )
         # TODO: Check full URLs as well as relative references
 
-    def test_win32_strip_local_trailing_slash(self):
+    def test_win32_strip_local_trailing_slash(self) -> None:
         strip = urlutils._win32_strip_local_trailing_slash
         self.assertEqual("file://", strip("file://"))
         self.assertEqual("file:///", strip("file:///"))
@@ -661,7 +661,7 @@ class TestUrlToPath(TestCase):
         self.assertEqual("file:///C:/", strip("file:///C:/"))
         self.assertEqual("file:///C:/a", strip("file:///C:/a/"))
 
-    def test_strip_trailing_slash(self):
+    def test_strip_trailing_slash(self) -> None:
         sts = urlutils.strip_trailing_slash
         if sys.platform == "win32":
             self.assertEqual("file:///C|/", sts("file:///C|/"))
@@ -700,9 +700,9 @@ class TestUrlToPath(TestCase):
         self.assertEqual("../to/foo", sts("../to/foo/"))
         self.assertEqual("path/../foo", sts("path/../foo/"))
 
-    def test_unescape_for_display_utf8(self):
+    def test_unescape_for_display_utf8(self) -> None:
         # Test that URLs are converted to nice unicode strings for display
-        def test(expected, url, encoding="utf-8"):
+        def test(expected: str, url: str, encoding: str = "utf-8") -> None:
             disp_url = urlutils.unescape_for_display(url, encoding=encoding)
             self.assertIsInstance(disp_url, str)
             self.assertEqual(expected, disp_url)
@@ -750,7 +750,7 @@ class TestUrlToPath(TestCase):
             encoding="iso-8859-1",
         )
 
-    def test_escape(self):
+    def test_escape(self) -> None:
         self.assertEqual("%25", urlutils.escape("%"))
         self.assertEqual("/~", urlutils.escape("/~"))
         self.assertEqual("/~", urlutils.escape("/~", safe="/"))
@@ -759,21 +759,21 @@ class TestUrlToPath(TestCase):
         self.assertEqual("%E5", urlutils.escape(b"\xe5"))
         self.assertIsInstance(urlutils.escape("\xe5"), str)
 
-    def test_escape_tildes(self):
+    def test_escape_tildes(self) -> None:
         self.assertEqual("~foo", urlutils.escape("~foo"))
 
-    def test_unescape(self):
+    def test_unescape(self) -> None:
         self.assertEqual("%", urlutils.unescape("%25"))
         self.assertEqual("\xe5", urlutils.unescape("%C3%A5"))
 
         self.assertEqual("\xe5", urlutils.unescape("%C3%A5"))
 
-    def test_escape_unescape(self):
+    def test_escape_unescape(self) -> None:
         self.assertEqual("\xe5", urlutils.unescape(urlutils.escape("\xe5")))
         self.assertEqual("%", urlutils.unescape(urlutils.escape("%")))
 
-    def test_relative_url(self):
-        def test(expected, base, other):
+    def test_relative_url(self) -> None:
+        def test(expected: str, base: str, other: str) -> None:
             result = urlutils.relative_url(base, other)
             self.assertEqual(expected, result)
 
@@ -861,7 +861,7 @@ class TestUrlToPath(TestCase):
 class TestCwdToURL(TestCaseInTempDir):
     """Test that local_path_to_url works based on the cwd."""
 
-    def test_dot(self):
+    def test_dot(self) -> None:
         # This test will fail if getcwd is not ascii
         os.mkdir("mytest")
         os.chdir("mytest")
@@ -869,7 +869,7 @@ class TestCwdToURL(TestCaseInTempDir):
         url = urlutils.local_path_to_url(".")
         self.assertEndsWith(url, "/mytest")
 
-    def test_non_ascii(self):
+    def test_non_ascii(self) -> None:
         try:
             os.mkdir("dod\xe9")
         except UnicodeError as err:
@@ -888,7 +888,7 @@ class TestCwdToURL(TestCaseInTempDir):
 class TestDeriveToLocation(TestCase):
     """Test that the mapping of FROM_LOCATION to TO_LOCATION works."""
 
-    def test_to_locations_derived_from_paths(self):
+    def test_to_locations_derived_from_paths(self) -> None:
         derive = urlutils.derive_to_location
         self.assertEqual("bar", derive("bar"))
         self.assertEqual("bar", derive("../bar"))
@@ -896,18 +896,18 @@ class TestDeriveToLocation(TestCase):
         self.assertEqual("bar", derive("c:/foo/bar"))
         self.assertEqual("bar", derive("c:bar"))
 
-    def test_to_locations_derived_from_urls(self):
+    def test_to_locations_derived_from_urls(self) -> None:
         derive = urlutils.derive_to_location
         self.assertEqual("bar", derive("http://foo/bar"))
         self.assertEqual("bar", derive("bzr+ssh://foo/bar"))
         self.assertEqual("foo-bar", derive("lp:foo-bar"))
 
-    def test_to_location_trailing_slash(self):
+    def test_to_location_trailing_slash(self) -> None:
         derive = urlutils.derive_to_location
         self.assertEqual("bar", derive("http://foo/bar/"))
         self.assertEqual("bar", derive("../bar//"))
 
-    def test_to_location_strips_dot_git(self):
+    def test_to_location_strips_dot_git(self) -> None:
         """``.git`` suffix is stripped from derived branch names."""
         derive = urlutils.derive_to_location
         self.assertEqual("django-openid", derive("git://host/django-openid.git"))
@@ -920,13 +920,13 @@ class TestDeriveToLocation(TestCase):
 class TestRebaseURL(TestCase):
     """Test the behavior of rebase_url."""
 
-    def test_non_relative(self):
+    def test_non_relative(self) -> None:
         result = urlutils.rebase_url("file://foo", "file://foo", "file://foo/bar")
         self.assertEqual("file://foo", result)
         result = urlutils.rebase_url("/foo", "file://foo", "file://foo/bar")
         self.assertEqual("/foo", result)
 
-    def test_different_ports(self):
+    def test_different_ports(self) -> None:
         with self.assertRaises(urlutils.InvalidRebaseURLs) as cm:
             urlutils.rebase_url("foo", "http://bar:80", "http://bar:81")
         self.assertEqual(
@@ -934,7 +934,7 @@ class TestRebaseURL(TestCase):
             "URLs differ by more than path: 'http://bar:80' and 'http://bar:81'",
         )
 
-    def test_different_hosts(self):
+    def test_different_hosts(self) -> None:
         with self.assertRaises(urlutils.InvalidRebaseURLs) as cm:
             urlutils.rebase_url("foo", "http://bar", "http://baz")
         self.assertEqual(
@@ -942,7 +942,7 @@ class TestRebaseURL(TestCase):
             "URLs differ by more than path: 'http://bar' and 'http://baz'",
         )
 
-    def test_different_protocol(self):
+    def test_different_protocol(self) -> None:
         with self.assertRaises(urlutils.InvalidRebaseURLs) as cm:
             urlutils.rebase_url("foo", "http://bar", "ftp://bar")
         self.assertEqual(
@@ -950,7 +950,7 @@ class TestRebaseURL(TestCase):
             "URLs differ by more than path: 'http://bar' and 'ftp://bar'",
         )
 
-    def test_rebase_success(self):
+    def test_rebase_success(self) -> None:
         self.assertEqual(
             "../bar", urlutils.rebase_url("bar", "http://baz/", "http://baz/qux")
         )
@@ -965,7 +965,7 @@ class TestRebaseURL(TestCase):
             urlutils.rebase_url("../bar", "http://baz/qux/foo", "http://baz/"),
         )
 
-    def test_determine_relative_path(self):
+    def test_determine_relative_path(self) -> None:
         self.assertEqual(
             "../../baz/bar", urlutils.determine_relative_path("/qux/quxx", "/baz/bar")
         )
@@ -975,21 +975,21 @@ class TestRebaseURL(TestCase):
 
 
 class TestParseURL(TestCase):
-    def test_parse_simple(self):
+    def test_parse_simple(self) -> None:
         parsed = urlutils.parse_url("http://example.com:80/one")
         self.assertEqual(("http", None, None, "example.com", 80, "/one"), parsed)
 
-    def test_ipv6(self):
+    def test_ipv6(self) -> None:
         parsed = urlutils.parse_url("http://[1:2:3::40]/one")
         self.assertEqual(("http", None, None, "1:2:3::40", None, "/one"), parsed)
 
-    def test_ipv6_port(self):
+    def test_ipv6_port(self) -> None:
         parsed = urlutils.parse_url("http://[1:2:3::40]:80/one")
         self.assertEqual(("http", None, None, "1:2:3::40", 80, "/one"), parsed)
 
 
 class TestURL(TestCase):
-    def test_parse_simple(self):
+    def test_parse_simple(self) -> None:
         parsed = urlutils.URL.from_string("http://example.com:80/one")
         self.assertEqual("http", parsed.scheme)
         self.assertIs(None, parsed.user)
@@ -998,7 +998,7 @@ class TestURL(TestCase):
         self.assertEqual(80, parsed.port)
         self.assertEqual("/one", parsed.path)
 
-    def test_ipv6(self):
+    def test_ipv6(self) -> None:
         parsed = urlutils.URL.from_string("http://[1:2:3::40]/one")
         self.assertEqual("http", parsed.scheme)
         self.assertIs(None, parsed.port)
@@ -1007,7 +1007,7 @@ class TestURL(TestCase):
         self.assertEqual("1:2:3::40", parsed.host)
         self.assertEqual("/one", parsed.path)
 
-    def test_ipv6_port(self):
+    def test_ipv6_port(self) -> None:
         parsed = urlutils.URL.from_string("http://[1:2:3::40]:80/one")
         self.assertEqual("http", parsed.scheme)
         self.assertEqual("1:2:3::40", parsed.host)
@@ -1016,7 +1016,7 @@ class TestURL(TestCase):
         self.assertEqual(80, parsed.port)
         self.assertEqual("/one", parsed.path)
 
-    def test_quoted(self):
+    def test_quoted(self) -> None:
         parsed = urlutils.URL.from_string(
             "http://ro%62ey:h%40t@ex%41mple.com:2222/path"
         )
@@ -1029,7 +1029,7 @@ class TestURL(TestCase):
         self.assertEqual(parsed.password, "h@t")
         self.assertEqual(parsed.path, "/path")
 
-    def test_eq(self):
+    def test_eq(self) -> None:
         parsed1 = urlutils.URL.from_string("http://[1:2:3::40]:80/one")
         parsed2 = urlutils.URL.from_string("http://[1:2:3::40]:80/one")
         self.assertEqual(parsed1, parsed2)
@@ -1037,17 +1037,17 @@ class TestURL(TestCase):
         parsed2.path = "/two"
         self.assertNotEqual(parsed1, parsed2)
 
-    def test_repr(self):
+    def test_repr(self) -> None:
         parsed = urlutils.URL.from_string("http://[1:2:3::40]:80/one")
         self.assertEqual(
             "<URL('http', None, None, '1:2:3::40', 80, '/one')>", repr(parsed)
         )
 
-    def test_str(self):
+    def test_str(self) -> None:
         parsed = urlutils.URL.from_string("http://[1:2:3::40]:80/one")
         self.assertEqual("http://[1:2:3::40]:80/one", str(parsed))
 
-    def test_combine_paths(self):
+    def test_combine_paths(self) -> None:
         combine = urlutils.combine_paths
         self.assertEqual(
             "/home/sarah/project/foo", combine("/home/sarah", "project/foo")
@@ -1056,7 +1056,7 @@ class TestURL(TestCase):
         self.assertEqual("/etc", combine("/home/sarah", "../../../etc"))
         self.assertEqual("/etc", combine("/home/sarah", "/etc"))
 
-    def test_clone(self):
+    def test_clone(self) -> None:
         url = urlutils.URL.from_string("http://[1:2:3::40]:80/one")
         url1 = url.clone("two")
         self.assertEqual("/one/two", url1.path)
@@ -1066,7 +1066,7 @@ class TestURL(TestCase):
         self.assertIsNot(url, url3)
         self.assertEqual(url, url3)
 
-    def test_parse_empty_port(self):
+    def test_parse_empty_port(self) -> None:
         parsed = urlutils.URL.from_string("http://example.com:/one")
         self.assertEqual("http", parsed.scheme)
         self.assertIs(None, parsed.user)
@@ -1080,7 +1080,7 @@ class TestFileRelpath(TestCase):
     # GZ 2011-11-18: A way to override all path handling functions to one
     #                platform or another for testing would be nice.
 
-    def _with_posix_paths(self):
+    def _with_posix_paths(self) -> None:
         self.overrideAttr(
             urlutils, "local_path_from_url", urlutils._posix_local_path_from_url
         )
@@ -1092,7 +1092,7 @@ class TestFileRelpath(TestCase):
         self.overrideAttr(osutils, "split", posixpath.split)
         self.overrideAttr(osutils, "MIN_ABS_PATHLENGTH", 1)
 
-    def _with_win32_paths(self):
+    def _with_win32_paths(self) -> None:
         self.overrideAttr(
             urlutils, "local_path_from_url", urlutils._win32_local_path_from_url
         )
@@ -1110,13 +1110,13 @@ class TestFileRelpath(TestCase):
         "MIN_ABS_FILEURL_LENGTH at compile time; the Python overrideAttr "
         "shims used here no longer affect it.",
     )
-    def test_same_url_posix(self):
+    def test_same_url_posix(self) -> None:
         self._with_posix_paths()
         self.assertEqual("", urlutils.file_relpath("file:///a", "file:///a"))
         self.assertEqual("", urlutils.file_relpath("file:///a", "file:///a/"))
         self.assertEqual("", urlutils.file_relpath("file:///a/", "file:///a"))
 
-    def test_same_url_win32(self):
+    def test_same_url_win32(self) -> None:
         if sys.platform != "win32":
             raise TestSkipped(
                 "broken on non-windows; _with_win32_paths no longer works for rust"
@@ -1133,13 +1133,13 @@ class TestFileRelpath(TestCase):
         sys.platform == "win32",
         "Rust-backed file_relpath uses platform-native MIN_ABS_FILEURL_LENGTH",
     )
-    def test_child_posix(self):
+    def test_child_posix(self) -> None:
         self._with_posix_paths()
         self.assertEqual("b", urlutils.file_relpath("file:///a", "file:///a/b"))
         self.assertEqual("b", urlutils.file_relpath("file:///a/", "file:///a/b"))
         self.assertEqual("b/c", urlutils.file_relpath("file:///a", "file:///a/b/c"))
 
-    def test_child_win32(self):
+    def test_child_win32(self) -> None:
         if sys.platform != "win32":
             raise TestSkipped(
                 "broken on non-windows; _with_win32_paths no longer works for rust"
@@ -1157,7 +1157,7 @@ class TestFileRelpath(TestCase):
         sys.platform == "win32",
         "Rust-backed file_relpath uses platform-native MIN_ABS_FILEURL_LENGTH",
     )
-    def test_sibling_posix(self):
+    def test_sibling_posix(self) -> None:
         self._with_posix_paths()
         self.assertRaises(
             PathNotChild, urlutils.file_relpath, "file:///a/b", "file:///a/c"
@@ -1169,7 +1169,7 @@ class TestFileRelpath(TestCase):
             PathNotChild, urlutils.file_relpath, "file:///a/b/", "file:///a/c/"
         )
 
-    def test_sibling_win32(self):
+    def test_sibling_win32(self) -> None:
         self._with_win32_paths()
         self.assertRaises(
             PathNotChild, urlutils.file_relpath, "file:///A:/b", "file:///A:/c"
@@ -1185,7 +1185,7 @@ class TestFileRelpath(TestCase):
         sys.platform == "win32",
         "Rust-backed file_relpath uses platform-native MIN_ABS_FILEURL_LENGTH",
     )
-    def test_parent_posix(self):
+    def test_parent_posix(self) -> None:
         self._with_posix_paths()
         self.assertRaises(
             PathNotChild, urlutils.file_relpath, "file:///a/b", "file:///a"
@@ -1194,7 +1194,7 @@ class TestFileRelpath(TestCase):
             PathNotChild, urlutils.file_relpath, "file:///a/b", "file:///a/"
         )
 
-    def test_parent_win32(self):
+    def test_parent_win32(self) -> None:
         self._with_win32_paths()
         self.assertRaises(
             PathNotChild, urlutils.file_relpath, "file:///A:/b", "file:///A:/"
@@ -1205,20 +1205,20 @@ class TestFileRelpath(TestCase):
 
 
 class QuoteTests(TestCase):
-    def test_quote(self):
+    def test_quote(self) -> None:
         self.assertEqual("abc%20def", urlutils.quote("abc def"))
         self.assertEqual("abc%2Fdef", urlutils.quote("abc/def", safe=""))
         self.assertEqual("abc/def", urlutils.quote("abc/def", safe="/"))
 
-    def test_quote_tildes(self):
+    def test_quote_tildes(self) -> None:
         self.assertEqual("~foo", urlutils.quote("~foo"))
         self.assertEqual("~foo", urlutils.quote("~foo", safe="/~"))
 
-    def test_unquote(self):
+    def test_unquote(self) -> None:
         self.assertEqual("%", urlutils.unquote("%25"))
         self.assertEqual("\xe5", urlutils.unquote("%C3%A5"))
         self.assertEqual("\xe5", urlutils.unquote("\xe5"))
 
-    def test_unquote_to_bytes(self):
+    def test_unquote_to_bytes(self) -> None:
         self.assertEqual(b"%", urlutils.unquote_to_bytes("%25"))
         self.assertEqual(b"\xc3\xa5", urlutils.unquote_to_bytes("%C3%A5"))

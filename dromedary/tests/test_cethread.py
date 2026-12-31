@@ -21,32 +21,32 @@ from dromedary import cethread
 
 
 class TestCatchingExceptionThread(unittest.TestCase):
-    def test_start_and_join_smoke_test(self):
-        def do_nothing():
+    def test_start_and_join_smoke_test(self) -> None:
+        def do_nothing() -> None:
             pass
 
         tt = cethread.CatchingExceptionThread(target=do_nothing)
         tt.start()
         tt.join()
 
-    def test_exception_is_re_raised(self):
+    def test_exception_is_re_raised(self) -> None:
         class MyException(Exception):
             pass
 
-        def raise_my_exception():
+        def raise_my_exception() -> None:
             raise MyException()
 
         tt = cethread.CatchingExceptionThread(target=raise_my_exception)
         tt.start()
         self.assertRaises(MyException, tt.join)
 
-    def test_join_around_exception(self):
+    def test_join_around_exception(self) -> None:
         resume = threading.Event()
 
         class MyException(Exception):
             pass
 
-        def raise_my_exception():
+        def raise_my_exception() -> None:
             # Wait for the test to tell us to resume
             resume.wait()
             # Now we can raise
@@ -59,14 +59,14 @@ class TestCatchingExceptionThread(unittest.TestCase):
         resume.set()
         self.assertRaises(MyException, tt.join)
 
-    def test_sync_event(self):
+    def test_sync_event(self) -> None:
         control = threading.Event()
         in_thread = threading.Event()
 
         class MyException(Exception):
             pass
 
-        def raise_my_exception():
+        def raise_my_exception() -> None:
             # Wait for the test to tell us to resume
             control.wait()
             # Now we can raise
@@ -83,14 +83,14 @@ class TestCatchingExceptionThread(unittest.TestCase):
         self.assertRaises(MyException, tt.join)
         self.assertEqual(True, tt.sync_event.is_set())
 
-    def test_switch_and_set(self):
+    def test_switch_and_set(self) -> None:
         """Caller can precisely control a thread."""
         control1 = threading.Event()
         control2 = threading.Event()
         control3 = threading.Event()
 
         class TestThread(cethread.CatchingExceptionThread):
-            def __init__(self):
+            def __init__(self) -> None:
                 super().__init__(target=self.step_by_step)
                 self.current_step = "starting"
                 self.step1 = threading.Event()
@@ -98,7 +98,7 @@ class TestCatchingExceptionThread(unittest.TestCase):
                 self.step2 = threading.Event()
                 self.final = threading.Event()
 
-            def step_by_step(self):
+            def step_by_step(self) -> None:
                 control1.wait()
                 self.current_step = "step1"
                 self.switch_and_set(self.step2)
@@ -122,26 +122,26 @@ class TestCatchingExceptionThread(unittest.TestCase):
         tt.join()
         self.assertEqual("done", tt.current_step)
 
-    def test_exception_while_switch_and_set(self):
+    def test_exception_while_switch_and_set(self) -> None:
         control1 = threading.Event()
 
         class MyException(Exception):
             pass
 
         class TestThread(cethread.CatchingExceptionThread):
-            def __init__(self, *args, **kwargs):
+            def __init__(self, *args: object, **kwargs: object) -> None:
                 self.step1 = threading.Event()
                 self.step2 = threading.Event()
                 super().__init__(target=self.step_by_step, sync_event=self.step1)
                 self.current_step = "starting"
                 self.set_sync_event(self.step1)
 
-            def step_by_step(self):
+            def step_by_step(self) -> None:
                 control1.wait()
                 self.current_step = "step1"
                 self.switch_and_set(self.step2)
 
-            def set_sync_event(self, event):
+            def set_sync_event(self, event: threading.Event) -> None:
                 # We force an exception while trying to set step2
                 if event is self.step2:
                     raise MyException()

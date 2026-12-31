@@ -40,7 +40,9 @@ Some properties are common to all kinds:
 import gc
 import http.client as http_client
 import weakref
+from collections.abc import Callable
 from io import BytesIO
+from typing import TYPE_CHECKING, Any
 
 parse_headers = http_client.parse_headers
 
@@ -48,27 +50,37 @@ from dromedary import errors as transport_errors
 from dromedary import tests
 from dromedary.http import response
 
+if TYPE_CHECKING:
+    import unittest
+
+    _TestCaseBase = unittest.TestCase
+else:
+    _TestCaseBase = object
+
 
 class TestResponseFileIter(tests.TestCase):
-    def test_iter_empty(self):
+    def test_iter_empty(self) -> None:
         f = response.ResponseFile("empty", BytesIO())
         self.assertEqual([], list(f))
 
-    def test_iter_many(self):
+    def test_iter_many(self) -> None:
         f = response.ResponseFile("many", BytesIO(b"0\n1\nboo!\n"))
         self.assertEqual([b"0\n", b"1\n", b"boo!\n"], list(f))
 
-    def test_readlines(self):
+    def test_readlines(self) -> None:
         f = response.ResponseFile("many", BytesIO(b"0\n1\nboo!\n"))
         self.assertEqual([b"0\n", b"1\n", b"boo!\n"], f.readlines())
 
-    def test_readlines_size_keyword(self):
+    def test_readlines_size_keyword(self) -> None:
         f = response.ResponseFile("many", BytesIO(b"0\n1\nboo!\n"))
         self.assertEqual([b"0\n", b"1\n", b"boo!\n"], f.readlines(size=-1))
 
 
-class TestRangeFileMixin:
+class TestRangeFileMixin(_TestCaseBase):
     """Tests for accessing the first range in a RangeFile."""
+
+    _file: response.RangeFile
+    first_range_start: int
 
     # A simple string used to represent a file part (also called a range), in
     # which offsets are easy to calculate for test writers. It's used as a
@@ -76,11 +88,11 @@ class TestRangeFileMixin:
     # of the range and 'z' is the last.
     alpha = b"abcdefghijklmnopqrstuvwxyz"
 
-    def test_can_read_at_first_access(self):
+    def test_can_read_at_first_access(self) -> None:
         """Test that the just created file can be read."""
         self.assertEqual(self.alpha, self._file.read())
 
-    def test_seek_read(self):
+    def test_seek_read(self) -> None:
         """Test seek/read inside the range."""
         f = self._file
         start = self.first_range_start
@@ -103,37 +115,37 @@ class TestRangeFileMixin:
         self.assertEqual(here, f.tell())
         self.assertEqual(cur, f.tell())
 
-    def test_read_zero(self):
+    def test_read_zero(self) -> None:
         f = self._file
         self.assertEqual(b"", f.read(0))
         f.seek(10, 1)
         self.assertEqual(b"", f.read(0))
 
-    def test_seek_at_range_end(self):
+    def test_seek_at_range_end(self) -> None:
         f = self._file
         f.seek(26, 1)
 
-    def test_read_at_range_end(self):
+    def test_read_at_range_end(self) -> None:
         """Test read behaviour at range end."""
         f = self._file
         self.assertEqual(self.alpha, f.read())
         self.assertEqual(b"", f.read(0))
         self.assertRaises(transport_errors.InvalidRange, f.read, 1)
 
-    def test_unbounded_read_after_seek(self):
+    def test_unbounded_read_after_seek(self) -> None:
         f = self._file
         f.seek(24, 1)
         # Should not cross ranges
         self.assertEqual(b"yz", f.read())
 
-    def test_seek_backwards(self):
+    def test_seek_backwards(self) -> None:
         f = self._file
         start = self.first_range_start
         f.seek(start)
         f.read(12)
         self.assertRaises(transport_errors.InvalidRange, f.seek, start + 5)
 
-    def test_seek_outside_single_range(self):
+    def test_seek_outside_single_range(self) -> None:
         f = self._file
         if f._size == -1 or f._boundary is not None:
             raise tests.TestNotApplicable("Needs a fully defined range")
@@ -142,7 +154,7 @@ class TestRangeFileMixin:
             transport_errors.InvalidRange, f.seek, self.first_range_start + 27
         )
 
-    def test_read_past_end_of_range(self):
+    def test_read_past_end_of_range(self) -> None:
         f = self._file
         if f._size == -1:
             raise tests.TestNotApplicable("Can't check an unknown size")
@@ -150,7 +162,7 @@ class TestRangeFileMixin:
         f.seek(start + 20)
         self.assertRaises(transport_errors.InvalidRange, f.read, 10)
 
-    def test_seek_from_end(self):
+    def test_seek_from_end(self) -> None:
         """Test seeking from the end of the file.
 
         The semantic is unclear in case of multiple ranges. Seeking from end
@@ -171,20 +183,20 @@ class TestRangeFileMixin:
 class TestRangeFileSizeUnknown(tests.TestCase, TestRangeFileMixin):
     """Test a RangeFile for a whole file whose size is not known."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self._file = response.RangeFile("Whole_file_size_known", BytesIO(self.alpha))
         # We define no range, relying on RangeFile to provide default values
         self.first_range_start = 0  # It's the whole file
 
-    def test_seek_from_end(self):
+    def test_seek_from_end(self) -> None:
         """See TestRangeFileMixin.test_seek_from_end.
 
         The end of the file can't be determined since the size is unknown.
         """
         self.assertRaises(transport_errors.InvalidRange, self._file.seek, -1, 2)
 
-    def test_read_at_range_end(self):
+    def test_read_at_range_end(self) -> None:
         """Test read behaviour at range end."""
         f = self._file
         self.assertEqual(self.alpha, f.read())
@@ -195,7 +207,7 @@ class TestRangeFileSizeUnknown(tests.TestCase, TestRangeFileMixin):
 class TestRangeFileSizeKnown(tests.TestCase, TestRangeFileMixin):
     """Test a RangeFile for a whole file whose size is known."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self._file = response.RangeFile("Whole_file_size_known", BytesIO(self.alpha))
         self._file.set_range(0, len(self.alpha))
@@ -205,13 +217,13 @@ class TestRangeFileSizeKnown(tests.TestCase, TestRangeFileMixin):
 class TestRangeFileSingleRange(tests.TestCase, TestRangeFileMixin):
     """Test a RangeFile for a single range."""
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self._file = response.RangeFile("Single_range_file", BytesIO(self.alpha))
         self.first_range_start = 15
         self._file.set_range(self.first_range_start, len(self.alpha))
 
-    def test_read_before_range(self):
+    def test_read_before_range(self) -> None:
         # This can't occur under normal circumstances, we have to force it
         f = self._file
         f._pos = 0  # Force an invalid pos
@@ -237,7 +249,7 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
 
     boundary = b"separation"
 
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
 
         boundary = self.boundary
@@ -258,18 +270,20 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
         self._file = response.RangeFile("Multiple_ranges_file", BytesIO(content))
         self.set_file_boundary()
 
-    def _boundary_line(self):
+    def _boundary_line(self) -> bytes:
         """Helper to build the formatted boundary line."""
         return b"--" + self.boundary + b"\r\n"
 
-    def set_file_boundary(self):
+    def set_file_boundary(self) -> None:
         # Ranges are set by decoding the range headers, the RangeFile user is
         # supposed to call the following before using seek or read since it
         # requires knowing the *response* headers (in that case the boundary
         # which is part of the Content-Type header).
         self._file.set_boundary(self.boundary)
 
-    def _multipart_byterange(self, data, offset, boundary, file_size=b"*"):
+    def _multipart_byterange(
+        self, data: bytes, offset: int, boundary: bytes, file_size: bytes | int = b"*"
+    ) -> bytes:
         """Encode a part of a file as a multipart/byterange MIME type.
 
         When a range request is issued, the HTTP response body can be
@@ -303,7 +317,7 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
         range += data
         return range
 
-    def test_read_all_ranges(self):
+    def test_read_all_ranges(self) -> None:
         f = self._file
         self.assertEqual(self.alpha, f.read())  # Read first range
         f.seek(100)  # Trigger the second range recognition
@@ -314,7 +328,7 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
         f.seek(10, 1)
         self.assertEqual(b"LMN", f.read(3))
 
-    def test_seek_from_end(self):
+    def test_seek_from_end(self) -> None:
         """See TestRangeFileMixin.test_seek_from_end."""
         # The actual implementation will seek from end for the first range only
         # and then fail. Since seeking from end is intended to be used for a
@@ -325,7 +339,7 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
         self.assertEqual(b"yz", f.read())
         self.assertRaises(transport_errors.InvalidRange, f.seek, -2, 2)
 
-    def test_seek_into_void(self):
+    def test_seek_into_void(self) -> None:
         f = self._file
         start = self.first_range_start
         f.seek(start)
@@ -337,33 +351,33 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
         f.seek(100)
         f.seek(125)
 
-    def test_seek_across_ranges(self):
+    def test_seek_across_ranges(self) -> None:
         f = self._file
         f.seek(126)  # skip the two first ranges
         self.assertEqual(b"AB", f.read(2))
 
-    def test_checked_read_dont_overflow_buffers(self):
+    def test_checked_read_dont_overflow_buffers(self) -> None:
         f = self._file
         # We force a very low value to exercise all code paths in _checked_read
         f._discarded_buf_size = 8
         f.seek(126)  # skip the two first ranges
         self.assertEqual(b"AB", f.read(2))
 
-    def test_seek_twice_between_ranges(self):
+    def test_seek_twice_between_ranges(self) -> None:
         f = self._file
         start = self.first_range_start
         f.seek(start + 40)  # Past the first range but before the second
         # Now the file is positioned at the second range start (100)
         self.assertRaises(transport_errors.InvalidRange, f.seek, start + 41)
 
-    def test_seek_at_range_end(self):
+    def test_seek_at_range_end(self) -> None:
         """Test seek behavior at range end."""
         f = self._file
         f.seek(25 + 25)
         f.seek(100 + 25)
         f.seek(126 + 25)
 
-    def test_missing_content_range(self):
+    def test_missing_content_range(self) -> None:
         f = response.RangeFile(
             "foo", BytesIO(b"--separator\r\nContent-Type: text/plain\r\n\r\n")
         )
@@ -371,7 +385,7 @@ class TestRangeFileMultipleRanges(tests.TestCase, TestRangeFileMixin):
             f.set_boundary(b"separator")
         self.assertEqual([("Content-Type", "text/plain")], cm.exception.headers)
 
-    def test_read_at_range_end(self):
+    def test_read_at_range_end(self) -> None:
         f = self._file
         self.assertEqual(self.alpha, f.read())
         self.assertEqual(self.alpha, f.read())
@@ -400,7 +414,7 @@ class TestRangeFileMultipleRangesQuotedBoundaries(TestRangeFileMultipleRanges):
     _boundary_trimmed = b"q1w2e3r4t5y6u7i8o9p0zaxscdvfbgnhmjklkl"
     boundary = b"<" + _boundary_trimmed + b">"
 
-    def set_file_boundary(self):
+    def set_file_boundary(self) -> None:
         # Emulate broken rfc822.unquote() here by removing angles
         self._file.set_boundary(self._boundary_trimmed)
 
@@ -408,7 +422,7 @@ class TestRangeFileMultipleRangesQuotedBoundaries(TestRangeFileMultipleRanges):
 class TestRangeFileVarious(tests.TestCase):
     """Tests RangeFile aspects not covered elsewhere."""
 
-    def test_seek_whence(self):
+    def test_seek_whence(self) -> None:
         """Test the seek whence parameter values."""
         f = response.RangeFile("foo", BytesIO(b"abc"))
         f.set_range(0, 3)
@@ -417,11 +431,11 @@ class TestRangeFileVarious(tests.TestCase):
         f.seek(-1, 2)
         self.assertRaises(ValueError, f.seek, 0, 14)
 
-    def test_range_syntax(self):
+    def test_range_syntax(self) -> None:
         """Test the Content-Range scanning."""
         f = response.RangeFile("foo", BytesIO())
 
-        def ok(expected, header_value):
+        def ok(expected: tuple[int, int], header_value: str) -> None:
             f.set_range_from_header(header_value)
             # Slightly peek under the covers to get the size
             self.assertEqual(expected, (f.tell(), f._size))
@@ -433,7 +447,7 @@ class TestRangeFileVarious(tests.TestCase):
         ok((2123, 2120), "bytes  2123-4242/12310")
         ok((1, 10), "bytes 1-10/ttt")  # We don't check total (ttt)
 
-        def nok(header_value):
+        def nok(header_value: str) -> None:
             self.assertRaises(
                 transport_errors.InvalidHttpRange, f.set_range_from_header, header_value
             )
@@ -449,9 +463,9 @@ class TestRangeFileVarious(tests.TestCase):
 class TestCyclesCollected(tests.TestCase):
     """Response files must not keep reference cycles through them alive."""
 
-    def assertCycleCollected(self, cls):
+    def assertCycleCollected(self, cls: Callable[[str, BytesIO], object]) -> None:
         class InFile(BytesIO):
-            pass
+            wrapper: object
 
         infile = InFile(b"abc")
         infile.wrapper = cls("cycle", infile)
@@ -460,21 +474,21 @@ class TestCyclesCollected(tests.TestCase):
         gc.collect()
         self.assertIsNone(ref())
 
-    def test_response_file(self):
+    def test_response_file(self) -> None:
         self.assertCycleCollected(response.ResponseFile)
 
-    def test_range_file(self):
+    def test_range_file(self) -> None:
         self.assertCycleCollected(response.RangeFile)
 
 
 class TestExitKeywordArguments(tests.TestCase):
     """`__exit__` must accept its arguments under the usual names."""
 
-    def test_response_file_exit_takes_keywords(self):
+    def test_response_file_exit_takes_keywords(self) -> None:
         f = response.ResponseFile("exit", BytesIO(b"abc"))
         self.assertIs(False, f.__exit__(exc_type=None, exc_val=None, exc_tb=None))
 
-    def test_range_file_exit_takes_keywords(self):
+    def test_range_file_exit_takes_keywords(self) -> None:
         f = response.RangeFile("exit", BytesIO(b"abc"))
         self.assertIs(False, f.__exit__(exc_type=None, exc_val=None, exc_tb=None))
 
@@ -752,14 +766,16 @@ line
 
 
 class TestHandleResponse(tests.TestCase):
-    def _build_HTTPMessage(self, raw_headers):
+    def _build_HTTPMessage(self, raw_headers: bytes) -> Callable[..., Any]:
         status_and_headers = BytesIO(raw_headers)
         # Get rid of the status line
         status_and_headers.readline()
         msg = parse_headers(status_and_headers)
         return msg.get
 
-    def get_response(self, a_response):
+    def get_response(
+        self, a_response: tuple[int, bytes, bytes]
+    ) -> response.ResponseFile:
         """Process a supplied response, and return the result."""
         code, raw_headers, _body = a_response
         getheader = self._build_HTTPMessage(raw_headers)
@@ -767,29 +783,29 @@ class TestHandleResponse(tests.TestCase):
             "http://foo", code, getheader, BytesIO(a_response[2])
         )
 
-    def test_full_text(self):
+    def test_full_text(self) -> None:
         out = self.get_response(_full_text_response)
         # It is a BytesIO from the original data
         self.assertEqual(_full_text_response[2], out.read())
 
-    def test_single_range(self):
+    def test_single_range(self) -> None:
         out = self.get_response(_single_range_response)
 
         out.seek(100)
         self.assertEqual(_single_range_response[2], out.read(100))
 
-    def test_single_range_no_content(self):
+    def test_single_range_no_content(self) -> None:
         out = self.get_response(_single_range_no_content_type)
 
         out.seek(100)
         self.assertEqual(_single_range_no_content_type[2], out.read(100))
 
-    def test_single_range_truncated(self):
+    def test_single_range_truncated(self) -> None:
         out = self.get_response(_single_range_response_truncated)
         # Content-Range declares 100 but only 51 present
         self.assertRaises(transport_errors.ShortReadvError, out.seek, out.tell() + 51)
 
-    def test_multi_range(self):
+    def test_multi_range(self) -> None:
         out = self.get_response(_multipart_range_response)
 
         # Just make sure we can read the right contents
@@ -799,7 +815,7 @@ class TestHandleResponse(tests.TestCase):
         out.seek(1000)
         out.read(1050)
 
-    def test_multi_squid_range(self):
+    def test_multi_squid_range(self) -> None:
         out = self.get_response(_multipart_squid_range_response)
 
         # Just make sure we can read the right contents
@@ -809,25 +825,25 @@ class TestHandleResponse(tests.TestCase):
         out.seek(300)
         out.read(200)
 
-    def test_invalid_response(self):
+    def test_invalid_response(self) -> None:
         self.assertRaises(
             transport_errors.InvalidHttpResponse, self.get_response, _invalid_response
         )
 
-    def test_full_text_no_content_type(self):
+    def test_full_text_no_content_type(self) -> None:
         # We should not require Content-Type for a full response
         code, raw_headers, body = _full_text_response_no_content_type
         getheader = self._build_HTTPMessage(raw_headers)
         out = response.handle_response("http://foo", code, getheader, BytesIO(body))
         self.assertEqual(body, out.read())
 
-    def test_full_text_no_content_length(self):
+    def test_full_text_no_content_length(self) -> None:
         code, raw_headers, body = _full_text_response_no_content_length
         getheader = self._build_HTTPMessage(raw_headers)
         out = response.handle_response("http://foo", code, getheader, BytesIO(body))
         self.assertEqual(body, out.read())
 
-    def test_missing_content_range(self):
+    def test_missing_content_range(self) -> None:
         code, raw_headers, body = _single_range_no_content_range
         getheader = self._build_HTTPMessage(raw_headers)
         self.assertRaises(
@@ -839,7 +855,7 @@ class TestHandleResponse(tests.TestCase):
             BytesIO(body),
         )
 
-    def test_multipart_no_content_range(self):
+    def test_multipart_no_content_range(self) -> None:
         code, raw_headers, body = _multipart_no_content_range
         getheader = self._build_HTTPMessage(raw_headers)
         self.assertRaises(
@@ -851,7 +867,7 @@ class TestHandleResponse(tests.TestCase):
             BytesIO(body),
         )
 
-    def test_multipart_no_boundary(self):
+    def test_multipart_no_boundary(self) -> None:
         out = self.get_response(_multipart_no_boundary)
         out.read()  # Read the whole range
         # Fail to find the boundary line

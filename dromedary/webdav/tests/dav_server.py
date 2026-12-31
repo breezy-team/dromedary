@@ -27,6 +27,8 @@ import shutil
 import stat
 import time
 import urllib.parse
+from collections.abc import Iterable, Iterator
+from typing import BinaryIO
 
 from dromedary import urlutils
 from dromedary.tests import http_server
@@ -46,7 +48,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
     delete_success_code = 204
     move_default_overwrite = True
 
-    def date_time_string(self, timestamp=None):
+    def date_time_string(self, timestamp: float | None = None) -> str:
         """Return the current date and time formatted for a message header."""
         if timestamp is None:
             timestamp = time.time()
@@ -62,15 +64,15 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
         )
         return s
 
-    def _read(self, length):
+    def _read(self, length: int) -> bytes:
         """Read the client socket."""
         return self.rfile.read(length)
 
-    def _readline(self):
+    def _readline(self) -> bytes:
         """Read a full line on the client socket."""
         return self.rfile.readline()
 
-    def read_body(self):
+    def read_body(self) -> bytes:
         """Read the body either by chunk or as a whole."""
         content_length = self.headers.get("Content-Length")
         encoding = self.headers.get("Transfer-Encoding")
@@ -79,14 +81,14 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
                 raise AssertionError(
                     "Unsupported transfer encoding: {}".format(encoding)
                 )
-            body = []
+            chunks = []
             # We receive the content by chunk
             while True:
-                length, data = self.read_chunk()
-                if length == 0:
+                _length, data = self.read_chunk()
+                if data is None:
                     break
-                body.append(data)
-            body = "".join(body)
+                chunks.append(data)
+            body = b"".join(chunks)
 
         elif content_length is not None:
             body = self._read(int(content_length))
@@ -99,7 +101,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
 
         return body
 
-    def read_chunk(self):
+    def read_chunk(self) -> tuple[int, bytes | None]:
         """Read a chunk of data.
 
         A chunk consists of:
@@ -117,7 +119,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             self._readline()
         return length, data
 
-    def send_head(self):
+    def send_head(self) -> BinaryIO | None:
         """Specialized version of SimpleHttpServer.
 
         We *don't* want the apache behavior of permanently redirecting
@@ -156,7 +158,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
         self.end_headers()
         return f
 
-    def do_PUT(self):
+    def do_PUT(self) -> None:
         """Serve a PUT request."""
         # FIXME: test_put_file_unicode makes us emit a traceback because a
         # UnicodeEncodeError occurs after the request headers have been sent
@@ -211,7 +213,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
         self.send_response(201)
         self.end_headers()
 
-    def do_MKCOL(self):
+    def do_MKCOL(self) -> None:
         """Serve a MKCOL request.
 
         MKCOL is an mkdir in DAV terminology for our part.
@@ -228,7 +230,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             self.send_response(201)
             self.end_headers()
 
-    def do_COPY(self):
+    def do_COPY(self) -> None:
         """Serve a COPY request."""
         url_to = self.headers.get("Destination")
         if url_to is None:
@@ -257,7 +259,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             self.send_response(201)
             self.end_headers()
 
-    def do_DELETE(self):
+    def do_DELETE(self) -> None:
         """Serve a DELETE request.
 
         We don't implement a true DELETE as DAV defines it
@@ -286,7 +288,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             self.send_response(self.delete_success_code)
             self.end_headers()
 
-    def do_MOVE(self):
+    def do_MOVE(self) -> None:
         """Serve a MOVE request."""
         url_to = self.headers.get("Destination")
         if url_to is None:
@@ -321,12 +323,12 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             self.send_response(201)
             self.end_headers()
 
-    def _generate_response(self, path):
+    def _generate_response(self, path: str) -> tuple[str, os.stat_result]:
         local_path = self.translate_path(path)
         st = os.stat(local_path)
         prop = {}
 
-        def _prop(ns, name, value=None):
+        def _prop(ns: str, name: str, value: object = None) -> str:
             if value is None:
                 return f"<{ns}:{name}/>"
             else:
@@ -366,7 +368,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
 """
         return response, st
 
-    def _generate_dir_responses(self, path, depth):
+    def _generate_dir_responses(self, path: str, depth: str) -> Iterator[str]:
         local_path = self.translate_path(path)
         entries = os.listdir(local_path)
 
@@ -381,7 +383,7 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             if depth == "Infinity" and stat.S_ISDIR(st.st_mode):
                 yield from self._generate_dir_responses(entry_path, depth)
 
-    def do_PROPFIND(self):
+    def do_PROPFIND(self) -> None:
         """Serve a PROPFIND request."""
         depth = self.headers.get("Depth")
         if depth is None:
@@ -400,22 +402,21 @@ class TestingDAVRequestHandler(http_server.TestingHTTPRequestHandler):
             self.send_error(404)
             return
 
+        dir_responses: Iterable[str] = []
         if depth in ("1", "Infinity") and stat.S_ISDIR(st.st_mode):
             dir_responses = self._generate_dir_responses(self.path, depth)
-        else:
-            dir_responses = []
 
         # Generate the response, we don't care about performance, so we just
         # expand everything into a big string.
-        response = f"""<?xml version="1.0" encoding="utf-8"?>
+        body = f"""<?xml version="1.0" encoding="utf-8"?>
 <D:multistatus xmlns:D="DAV:" xmlns:ns0="DAV:">
 {response}{"".join(dir_responses)}
 </D:multistatus>""".encode()
 
         self.send_response(207)
-        self.send_header("Content-length", len(response))
+        self.send_header("Content-length", str(len(body)))
         self.end_headers()
-        self.wfile.write(response)
+        self.wfile.write(body)
 
 
 class DAVServer(http_server.HttpServer):
@@ -425,7 +426,7 @@ class DAVServer(http_server.HttpServer):
     through _urllib where possible.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the DAV server."""
         # We    have   special    requests    to   handle    that
         # HttpServer_urllib doesn't know about
@@ -451,7 +452,7 @@ class QuirkyDAVServer(http_server.HttpServer):
     Used to test how gracefully we handle them.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         """Initialize the quirky DAV server."""
         # We    have   special    requests    to   handle    that
         # HttpServer_urllib doesn't know about

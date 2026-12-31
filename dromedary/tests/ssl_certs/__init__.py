@@ -22,6 +22,6 @@ import os
 base_dir = os.path.dirname(os.path.realpath(__file__))
 
 
-def build_path(name):
+def build_path(name: str) -> str:
     """Build and return a path in ssl_certs directory for name."""
     return os.path.join(base_dir, name)

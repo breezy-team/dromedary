@@ -25,7 +25,11 @@ import os
 import random
 import stat
 import sys
+import unittest
+from collections.abc import Callable, Iterable
 from io import BytesIO
+from types import ModuleType
+from typing import IO, Any
 
 from catalogus import pyutils
 
@@ -46,7 +50,7 @@ from dromedary.tests import TestNotApplicable, TestSkipped, multiply_tests
 from .test_transport import TestTransportImplementation
 
 
-def get_transport_test_permutations(module):
+def get_transport_test_permutations(module: ModuleType) -> list[tuple[type, type]]:
     """Get the permutations module wants to have tested."""
     if getattr(module, "get_test_permutations", None) is None:
         raise AssertionError(
@@ -58,7 +62,7 @@ def get_transport_test_permutations(module):
     return module.get_test_permutations()
 
 
-def transport_test_permutations():
+def transport_test_permutations() -> list[tuple[str, dict[str, Any]]]:
     """Return a list of the klass, server_factory pairs to test."""
     result = []
     for module in _get_transport_modules():
@@ -79,23 +83,27 @@ def transport_test_permutations():
     return result
 
 
-def load_tests(loader, standard_tests, pattern):
+def load_tests(
+    loader: unittest.TestLoader, standard_tests: unittest.TestSuite, pattern: str | None
+) -> unittest.TestSuite:
     """Multiply tests for tranport implementations."""
-    result = loader.suiteClass()
+    result = loader.suiteClass([])
     scenarios = transport_test_permutations()
     return multiply_tests(standard_tests, scenarios, result)
 
 
 class TransportTests(TestTransportImplementation):
-    def setUp(self):
+    def setUp(self) -> None:
         super().setUp()
         self.overrideEnv("BRZ_NO_SMART_VFS", None)
 
-    def check_transport_contents(self, content, transport, relpath):
+    def check_transport_contents(
+        self, content: bytes, transport: Transport, relpath: str
+    ) -> None:
         """Check that transport.get_bytes(relpath) == content."""
         self.assertEqualDiff(content, transport.get_bytes(relpath))
 
-    def test_ensure_base_missing(self):
+    def test_ensure_base_missing(self) -> None:
         """.ensure_base() should create the directory if it doesn't exist."""
         t = self.get_transport()
         t_a = t.clone("a")
@@ -106,7 +114,7 @@ class TransportTests(TestTransportImplementation):
         self.assertTrue(t_a.ensure_base())
         self.assertTrue(t.has("a"))
 
-    def test_ensure_base_exists(self):
+    def test_ensure_base_exists(self) -> None:
         """.ensure_base() should just be happy if it already exists."""
         t = self.get_transport()
         if t.is_readonly():
@@ -117,7 +125,7 @@ class TransportTests(TestTransportImplementation):
         # ensure_base returns False if it didn't create the base
         self.assertFalse(t_a.ensure_base())
 
-    def test_ensure_base_missing_parent(self):
+    def test_ensure_base_missing_parent(self) -> None:
         """.ensure_base() will fail if the parent dir doesn't exist."""
         t = self.get_transport()
         if t.is_readonly():
@@ -127,13 +135,13 @@ class TransportTests(TestTransportImplementation):
         t_b = t_a.clone("b")
         self.assertRaises(NoSuchFile, t_b.ensure_base)
 
-    def test_external_url(self):
+    def test_external_url(self) -> None:
         """.external_url either works or raises InProcessTransport."""
         t = self.get_transport()
         with contextlib.suppress(errors.InProcessTransport):
             t.external_url()
 
-    def test_has(self):
+    def test_has(self) -> None:
         t = self.get_transport()
 
         files = ["a", "b", "e", "g", "%"]
@@ -146,7 +154,7 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual(False, t.has_any(["c", "c", "c"]))
         self.assertEqual(True, t.has_any(["b", "b", "b"]))
 
-    def test_get(self):
+    def test_get(self) -> None:
         t = self.get_transport()
 
         content = b"contents of a\n"
@@ -155,13 +163,15 @@ class TransportTests(TestTransportImplementation):
         f = t.get("a")
         self.assertEqual(content, f.read())
 
-    def test_get_unknown_file(self):
+    def test_get_unknown_file(self) -> None:
         t = self.get_transport()
         files = ["a", "b"]
         self.build_tree(files, transport=t, line_endings="binary")
         self.assertRaises(NoSuchFile, t.get, "c")
 
-        def iterate_and_close(func, *args):
+        def iterate_and_close(
+            func: Callable[..., Iterable[IO[bytes]]], *args: object
+        ) -> None:
             for f in func(*args):
                 # We call f.read() here because things like paramiko actually
                 # spawn a thread to prefetch the content, which we want to
@@ -169,7 +179,7 @@ class TransportTests(TestTransportImplementation):
                 f.read()
                 f.close()
 
-    def test_get_directory_read_gives_ReadError(self):
+    def test_get_directory_read_gives_ReadError(self) -> None:
         """Consistent errors for read() on a file returned by get()."""
         t = self.get_transport()
         if t.is_readonly():
@@ -187,7 +197,7 @@ class TransportTests(TestTransportImplementation):
         with contextlib.suppress(errors.ReadError):
             a_file.read()
 
-    def test_get_bytes(self):
+    def test_get_bytes(self) -> None:
         t = self.get_transport()
 
         files = ["a", "b", "e", "g"]
@@ -203,11 +213,11 @@ class TransportTests(TestTransportImplementation):
         for content, fname in zip(contents, files, strict=False):
             self.assertEqual(content, t.get_bytes(fname))
 
-    def test_get_bytes_unknown_file(self):
+    def test_get_bytes_unknown_file(self) -> None:
         t = self.get_transport()
         self.assertRaises(NoSuchFile, t.get_bytes, "c")
 
-    def test_get_bytes_with_open_write_stream_sees_all_content(self):
+    def test_get_bytes_with_open_write_stream_sees_all_content(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             return
@@ -217,7 +227,7 @@ class TransportTests(TestTransportImplementation):
             with t.get("foo") as f:
                 self.assertEqual(b"b", f.read())
 
-    def test_put_bytes(self):
+    def test_put_bytes(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -236,7 +246,7 @@ class TransportTests(TestTransportImplementation):
 
         self.assertRaises(NoSuchFile, t.put_bytes, "path/doesnt/exist/c", b"contents")
 
-    def test_put_bytes_non_atomic(self):
+    def test_put_bytes_non_atomic(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -278,7 +288,7 @@ class TransportTests(TestTransportImplementation):
             create_parent_dir=True,
         )
 
-    def test_put_bytes_permissions(self):
+    def test_put_bytes_permissions(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -301,7 +311,7 @@ class TransportTests(TestTransportImplementation):
         t.put_bytes("nomode", b"test text\n", mode=None)
         self.assertTransportMode(t, "nomode", 0o666 & ~umask)
 
-    def test_put_bytes_non_atomic_permissions(self):
+    def test_put_bytes_non_atomic_permissions(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -350,7 +360,7 @@ class TransportTests(TestTransportImplementation):
         )
         self.assertTransportMode(t, "dir777", 0o777)
 
-    def test_put_file(self):
+    def test_put_file(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -372,7 +382,7 @@ class TransportTests(TestTransportImplementation):
             NoSuchFile, t.put_file, "path/doesnt/exist/c", BytesIO(b"contents")
         )
 
-    def test_put_file_non_atomic(self):
+    def test_put_file_non_atomic(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -421,7 +431,7 @@ class TransportTests(TestTransportImplementation):
             create_parent_dir=True,
         )
 
-    def test_put_file_permissions(self):
+    def test_put_file_permissions(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -443,7 +453,7 @@ class TransportTests(TestTransportImplementation):
         t.put_file("nomode", BytesIO(b"test text\n"), mode=None)
         self.assertTransportMode(t, "nomode", 0o666 & ~umask)
 
-    def test_put_file_non_atomic_permissions(self):
+    def test_put_file_non_atomic_permissions(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -482,14 +492,14 @@ class TransportTests(TestTransportImplementation):
         )
         self.assertTransportMode(t, "dir777", 0o777)
 
-    def test_put_bytes_unicode(self):
+    def test_put_bytes_unicode(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             return
         unicode_string = "\u1234"
         self.assertRaises(TypeError, t.put_bytes, "foo", unicode_string)
 
-    def test_mkdir(self):
+    def test_mkdir(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -530,7 +540,7 @@ class TransportTests(TestTransportImplementation):
         # mkdir of a dir with an absent parent
         self.assertRaises(NoSuchFile, t.mkdir, "missing/dir")
 
-    def test_mkdir_permissions(self):
+    def test_mkdir_permissions(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             return
@@ -554,7 +564,7 @@ class TransportTests(TestTransportImplementation):
         t.mkdir("dnomode", mode=None)
         self.assertTransportMode(t, "dnomode", 0o777 & ~umask)
 
-    def test_opening_a_file_stream_creates_file(self):
+    def test_opening_a_file_stream_creates_file(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             return
@@ -564,7 +574,7 @@ class TransportTests(TestTransportImplementation):
         finally:
             handle.close()
 
-    def test_opening_a_file_stream_can_set_mode(self):
+    def test_opening_a_file_stream_can_set_mode(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             self.assertRaises(
@@ -575,7 +585,7 @@ class TransportTests(TestTransportImplementation):
             # Can't roundtrip, so no need to run this test
             return
 
-        def check_mode(name, mode, expected):
+        def check_mode(name: str, mode: int | None, expected: int) -> None:
             handle = t.open_write_stream(name, mode=mode)
             handle.close()
             self.assertTransportMode(t, name, expected)
@@ -586,13 +596,15 @@ class TransportTests(TestTransportImplementation):
         # The default permissions should be based on the current umask
         check_mode("nomode", None, 0o666 & ~osutils.get_umask())
 
-    def test_copy_to(self):
+    def test_copy_to(self) -> None:
         # FIXME: test:   same server to same server (partly done)
         # same protocol two servers
         # and    different protocols (done for now except for MemoryTransport.
         # - RBC 20060122
 
-        def simple_copy_files(transport_from, transport_to):
+        def simple_copy_files(
+            transport_from: Transport, transport_to: Transport
+        ) -> None:
             files = ["a", "b", "c", "d"]
             self.build_tree(files, transport=transport_from)
             self.assertEqual(4, transport_from.copy_to(files, transport_to))
@@ -637,7 +649,7 @@ class TransportTests(TestTransportImplementation):
             for f in files:
                 self.assertTransportMode(temp_transport, f, mode)
 
-    def test_create_prefix(self):
+    def test_create_prefix(self) -> None:
         t = self.get_transport()
         sub = t.clone("foo").clone("bar")
         try:
@@ -647,7 +659,7 @@ class TransportTests(TestTransportImplementation):
         else:
             self.assertTrue(t.has("foo/bar"))
 
-    def test_append_file(self):
+    def test_append_file(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -677,7 +689,7 @@ class TransportTests(TestTransportImplementation):
         )
         self.check_transport_contents(b"some text\nfor a missing file\n", t, "c")
 
-    def test_append_bytes(self):
+    def test_append_bytes(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -701,7 +713,7 @@ class TransportTests(TestTransportImplementation):
         # a file with no parent should fail..
         self.assertRaises(NoSuchFile, t.append_bytes, "missing/path", b"content")
 
-    def test_append_file_mode(self):
+    def test_append_file_mode(self) -> None:
         """Check that append accepts a mode parameter."""
         # check append accepts a mode
         t = self.get_transport()
@@ -712,7 +724,7 @@ class TransportTests(TestTransportImplementation):
             return
         t.append_file("f", BytesIO(b"f"), mode=None)
 
-    def test_append_bytes_mode(self):
+    def test_append_bytes_mode(self) -> None:
         # check append_bytes accepts a mode
         t = self.get_transport()
         if t.is_readonly():
@@ -722,7 +734,7 @@ class TransportTests(TestTransportImplementation):
             return
         t.append_bytes("f", b"f", mode=None)
 
-    def test_delete(self):
+    def test_delete(self) -> None:
         # TODO: Test Transport.delete
         t = self.get_transport()
 
@@ -758,12 +770,12 @@ class TransportTests(TestTransportImplementation):
         # plain "listdir".
         # self.assertEqual([], os.listdir('.'))
 
-    def test_recommended_page_size(self):
+    def test_recommended_page_size(self) -> None:
         """Transports recommend a page size for partial access to files."""
         t = self.get_transport()
         self.assertIsInstance(t.recommended_page_size(), int)
 
-    def test_rmdir(self):
+    def test_rmdir(self) -> None:
         t = self.get_transport()
         # Not much to do with a readonly transport
         if t.is_readonly():
@@ -778,7 +790,7 @@ class TransportTests(TestTransportImplementation):
         t.rmdir("adir")
         self.assertRaises((NoSuchFile, PathError), t.rmdir, "adir")
 
-    def test_rmdir_not_empty(self):
+    def test_rmdir_not_empty(self) -> None:
         """Deleting a non-empty directory raises an exception.
 
         sftp (and possibly others) don't give us a specific "directory not
@@ -791,7 +803,7 @@ class TransportTests(TestTransportImplementation):
         t.mkdir("adir/bdir")
         self.assertRaises(PathError, t.rmdir, "adir")
 
-    def test_rmdir_empty_but_similar_prefix(self):
+    def test_rmdir_empty_but_similar_prefix(self) -> None:
         """Rmdir does not get confused by sibling paths.
 
         A naive implementation of MemoryTransport would refuse to rmdir
@@ -809,7 +821,7 @@ class TransportTests(TestTransportImplementation):
         self.assertRaises((NoSuchFile, PathError), t.rmdir, "foo")
         self.assertTrue(t.has("foo-bar"))
 
-    def test_rename_dir_succeeds(self):
+    def test_rename_dir_succeeds(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             self.assertRaises(
@@ -822,7 +834,7 @@ class TransportTests(TestTransportImplementation):
         self.assertTrue(t.has("bdir/asubdir"))
         self.assertFalse(t.has("adir"))
 
-    def test_rename_dir_nonempty(self):
+    def test_rename_dir_nonempty(self) -> None:
         """Attempting to replace a nonemtpy directory should fail."""
         t = self.get_transport()
         if t.is_readonly():
@@ -842,7 +854,7 @@ class TransportTests(TestTransportImplementation):
         self.assertFalse(t.has("adir/bdir"))
         self.assertFalse(t.has("adir/bsubdir"))
 
-    def test_rename_across_subdirs(self):
+    def test_rename_across_subdirs(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             raise TestNotApplicable("transport is readonly")
@@ -856,7 +868,7 @@ class TransportTests(TestTransportImplementation):
         self.assertFalse(ta.has("f"))
         self.assertTrue(t.has("b/f"))
 
-    def test_delete_tree(self):
+    def test_delete_tree(self) -> None:
         t = self.get_transport()
 
         # Not much to do with a readonly transport
@@ -891,7 +903,7 @@ class TransportTests(TestTransportImplementation):
         # adir should be gone now.
         self.assertRaises(NoSuchFile, t.stat, "adir")
 
-    def test_move(self):
+    def test_move(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -921,7 +933,7 @@ class TransportTests(TestTransportImplementation):
         # TODO: Try to write a test for atomicity
         # TODO: Test moving into a non-existent subdirectory
 
-    def test_copy(self):
+    def test_copy(self) -> None:
         t = self.get_transport()
 
         if t.is_readonly():
@@ -940,7 +952,7 @@ class TransportTests(TestTransportImplementation):
         t.copy("d", "b")
         self.check_transport_contents(b"text in d\n", t, "b")
 
-    def test_connection_error(self):
+    def test_connection_error(self) -> None:
         """ConnectionError is raised when connection is impossible.
 
         The error should be raised from the first operation on the transport.
@@ -954,7 +966,7 @@ class TransportTests(TestTransportImplementation):
         t = _mod_transport.get_transport_from_url(url)
         self.assertRaises((errors.ConnectionError, NoSuchFile), t.get, ".bzr/branch")
 
-    def test_stat(self):
+    def test_stat(self) -> None:
         # TODO: Test stat, just try once, and if it throws, stop testing
         from stat import S_ISDIR, S_ISREG
 
@@ -987,7 +999,7 @@ class TransportTests(TestTransportImplementation):
         st = subdir.stat("./file")
         st = subdir.stat(".")
 
-    def test_hardlink(self):
+    def test_hardlink(self) -> None:
         from stat import ST_NLINK
 
         t = self.get_transport()
@@ -1016,7 +1028,7 @@ class TransportTests(TestTransportImplementation):
                 )
             ) from err
 
-    def test_symlink(self):
+    def test_symlink(self) -> None:
         from stat import S_ISLNK
 
         t = self.get_transport()
@@ -1043,7 +1055,7 @@ class TransportTests(TestTransportImplementation):
 
         self.assertEqual(source_name, t.readlink(link_name))
 
-    def test_readlink_nonexistent(self):
+    def test_readlink_nonexistent(self) -> None:
         t = self.get_transport()
         try:
             self.assertRaises(NoSuchFile, t.readlink, "nonexistent")
@@ -1052,7 +1064,7 @@ class TransportTests(TestTransportImplementation):
                 "Transport {} does not support symlinks.".format(self._server.__class__)
             ) from err
 
-    def test_list_dir(self):
+    def test_list_dir(self) -> None:
         # TODO: Test list_dir, just try once, and if it throws, stop testing
         t = self.get_transport()
 
@@ -1060,7 +1072,7 @@ class TransportTests(TestTransportImplementation):
             self.assertRaises(TransportNotPossible, t.list_dir, ".")
             return
 
-        def sorted_list(d, transport):
+        def sorted_list(d: str, transport: Transport) -> list[str]:
             l = sorted(transport.list_dir(d))
             return l
 
@@ -1097,7 +1109,7 @@ class TransportTests(TestTransportImplementation):
         # 'a' is a file, list_dir should raise an error
         self.assertListRaises(PathError, t.list_dir, "a")
 
-    def test_list_dir_result_is_url_escaped(self):
+    def test_list_dir_result_is_url_escaped(self) -> None:
         t = self.get_transport()
         if not t.listable():
             raise TestSkipped("transport not listable")
@@ -1111,7 +1123,7 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual(["%25"], names)
         self.assertIsInstance(names[0], str)
 
-    def test_clone_preserve_info(self):
+    def test_clone_preserve_info(self) -> None:
         t1 = self.get_transport()
         if not isinstance(t1, ConnectedTransport):
             raise TestSkipped("not a connected transport")
@@ -1123,14 +1135,19 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual(t1._parsed_url.host, t2._parsed_url.host)
         self.assertEqual(t1._parsed_url.port, t2._parsed_url.port)
 
-    def test__reuse_for(self):
+    def test__reuse_for(self) -> None:
         t = self.get_transport()
         if not isinstance(t, ConnectedTransport):
             raise TestSkipped("not a connected transport")
 
         def new_url(
-            scheme=None, user=None, password=None, host=None, port=None, path=None
-        ):
+            scheme: str | None = None,
+            user: str | None = None,
+            password: str | None = None,
+            host: str | None = None,
+            port: int | None = None,
+            path: str | None = None,
+        ) -> str:
             """Build a new url from t.base changing only parts of it.
 
             Only the parameters different from None will be changed.
@@ -1173,7 +1190,7 @@ class TransportTests(TestTransportImplementation):
         # No point in trying to reuse a transport for a local URL
         self.assertIs(None, t._reuse_for("/valid_but_not_existing"))
 
-    def test_connection_sharing(self):
+    def test_connection_sharing(self) -> None:
         t = self.get_transport()
         if not isinstance(t, ConnectedTransport):
             raise TestSkipped("not a connected transport")
@@ -1190,7 +1207,7 @@ class TransportTests(TestTransportImplementation):
         self.assertIs(new_connection, t._get_connection())
         self.assertIs(new_connection, c._get_connection())
 
-    def test_reuse_connection_for_various_paths(self):
+    def test_reuse_connection_for_various_paths(self) -> None:
         t = self.get_transport()
         if not isinstance(t, ConnectedTransport):
             raise TestSkipped("not a connected transport")
@@ -1199,14 +1216,16 @@ class TransportTests(TestTransportImplementation):
         self.assertIsNot(None, t._get_connection())
 
         subdir = t._reuse_for(t.base + "whatever/but/deep/down/the/path")
+        assert subdir is not None
         self.assertIsNot(t, subdir)
         self.assertIs(t._get_connection(), subdir._get_connection())
 
         home = subdir._reuse_for(t.base + "home")
+        assert home is not None
         self.assertIs(t._get_connection(), home._get_connection())
         self.assertIs(subdir._get_connection(), home._get_connection())
 
-    def test_clone(self):
+    def test_clone(self) -> None:
         # TODO: Test that clone moves up and down the filesystem
         t1 = self.get_transport()
 
@@ -1239,7 +1258,7 @@ class TransportTests(TestTransportImplementation):
         self.assertTrue(t2.has("d"))
         self.assertTrue(t3.has("b/d"))
 
-    def test_clone_to_root(self):
+    def test_clone_to_root(self) -> None:
         orig_transport = self.get_transport()
         # Repeatedly go up to a parent directory until we're at the root
         # directory of this transport
@@ -1270,7 +1289,7 @@ class TransportTests(TestTransportImplementation):
         # At the root, the URL must still end with / as its a directory
         self.assertEqual(root_transport.base[-1], "/")
 
-    def test_clone_from_root(self):
+    def test_clone_from_root(self) -> None:
         """At the root, cloning to a simple dir should just do string append."""
         orig_transport = self.get_transport()
         root_transport = orig_transport.clone("/")
@@ -1278,11 +1297,11 @@ class TransportTests(TestTransportImplementation):
             root_transport.base + ".bzr/", root_transport.clone(".bzr").base
         )
 
-    def test_base_url(self):
+    def test_base_url(self) -> None:
         t = self.get_transport()
         self.assertEqual("/", t.base[-1])
 
-    def test_relpath(self):
+    def test_relpath(self) -> None:
         t = self.get_transport()
         self.assertEqual("", t.relpath(t.base))
         # base ends with /
@@ -1292,7 +1311,7 @@ class TransportTests(TestTransportImplementation):
         # trailing slash should be the same.
         self.assertEqual("foo", t.relpath(t.base + "foo/"))
 
-    def test_relpath_at_root(self):
+    def test_relpath_at_root(self) -> None:
         t = self.get_transport()
         # clone all the way to the top
         new_transport = t.clone("..")
@@ -1304,7 +1323,7 @@ class TransportTests(TestTransportImplementation):
         # and a deeper one should work too
         self.assertEqual("foo/bar", t.relpath(t.base + "foo/bar"))
 
-    def test_abspath(self):
+    def test_abspath(self) -> None:
         # smoke test for abspath. Corner cases for backends like unix fs's
         # that have aliasing problems like symlinks should go in backend
         # specific test cases.
@@ -1321,7 +1340,7 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual(transport.clone("/").abspath("foo"), transport.abspath("/foo"))
 
     # GZ 2011-01-26: Test in per_transport but not using self.get_transport?
-    def test_win32_abspath(self):
+    def test_win32_abspath(self) -> None:
         # Note: we tried to set sys.platform='win32' so we could test on
         # other platforms too, but then osutils does platform specific
         # things at import time which defeated us...
@@ -1339,7 +1358,7 @@ class TransportTests(TestTransportImplementation):
         transport = _mod_transport.get_transport_from_url("file:///C:/")
         self.assertEqual(transport.abspath("/"), "file:///C:/")
 
-    def test_local_abspath(self):
+    def test_local_abspath(self) -> None:
         transport = self.get_transport()
         try:
             p = transport.local_abspath(".")
@@ -1349,7 +1368,7 @@ class TransportTests(TestTransportImplementation):
         else:
             self.assertEqual(getcwd(), p)
 
-    def test_abspath_at_root(self):
+    def test_abspath_at_root(self) -> None:
         t = self.get_transport()
         # clone all the way to the top
         new_transport = t.clone("..")
@@ -1366,7 +1385,7 @@ class TransportTests(TestTransportImplementation):
         # and a path should append to the url
         self.assertEqual(t.base + "foo", t.abspath("foo"))
 
-    def test_iter_files_recursive(self):
+    def test_iter_files_recursive(self) -> None:
         transport = self.get_transport()
         if not transport.listable():
             self.assertRaises(TransportNotPossible, transport.iter_files_recursive)
@@ -1397,7 +1416,7 @@ class TransportTests(TestTransportImplementation):
         paths = set(sub_transport.iter_files_recursive())
         self.assertEqual(paths, {"dir/foo", "dir/bar", "dir/b%2525z", "bar"})
 
-    def test_copy_tree(self):
+    def test_copy_tree(self) -> None:
         # TODO: test file contents and permissions are preserved. This test was
         # added just to ensure that quoting was handled correctly.
         # -- David Allouche 2006-08-11
@@ -1434,7 +1453,7 @@ class TransportTests(TestTransportImplementation):
             },
         )
 
-    def test_copy_tree_to_transport(self):
+    def test_copy_tree_to_transport(self) -> None:
         transport = self.get_transport()
         if not transport.listable():
             self.assertRaises(TransportNotPossible, transport.iter_files_recursive)
@@ -1471,7 +1490,7 @@ class TransportTests(TestTransportImplementation):
             },
         )
 
-    def test_unicode_paths(self):
+    def test_unicode_paths(self) -> None:
         """Test that we can read/write files with Unicode names."""
         t = self.get_transport()
 
@@ -1490,7 +1509,7 @@ class TransportTests(TestTransportImplementation):
 
         no_unicode_support = getattr(self._server, "no_unicode_support", False)
         if no_unicode_support:
-            self.knownFailure("test server cannot handle unicode paths")
+            raise TestSkipped("test server cannot handle unicode paths")
 
         try:
             self.build_tree(files, transport=t, line_endings="binary")
@@ -1508,7 +1527,7 @@ class TransportTests(TestTransportImplementation):
             contents = b"contents of %s\n" % (fname_utf8,)
             self.check_transport_contents(contents, t, urlutils.escape(fname))
 
-    def test_connect_twice_is_same_content(self):
+    def test_connect_twice_is_same_content(self) -> None:
         # check that our server (whatever it is) is accessible reliably
         # via get_transport and multiple connections share content.
         transport = self.get_transport()
@@ -1524,7 +1543,7 @@ class TransportTests(TestTransportImplementation):
         transport6 = transport5.clone("..")
         self.check_transport_contents(b"bar", transport6, "foo")
 
-    def test_lock_write(self):
+    def test_lock_write(self) -> None:
         """Test transport-level write locks.
 
         These are deprecated and transports may decline to support them.
@@ -1542,7 +1561,7 @@ class TransportTests(TestTransportImplementation):
         # self.assertRaises(LockError, transport.lock_write, 'lock')
         lock.unlock()
 
-    def test_lock_read(self):
+    def test_lock_read(self) -> None:
         """Test transport-level read locks.
 
         These are deprecated and transports may decline to support them.
@@ -1560,7 +1579,7 @@ class TransportTests(TestTransportImplementation):
         # self.assertRaises(LockError, transport.lock_read, 'lock')
         lock.unlock()
 
-    def test_readv(self):
+    def test_readv(self) -> None:
         transport = self.get_transport()
         if transport.is_readonly():
             with open("a", "w") as f:
@@ -1577,7 +1596,7 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual(d[2], (3, b"34"))
         self.assertEqual(d[3], (9, b"9"))
 
-    def test_readv_out_of_order(self):
+    def test_readv_out_of_order(self) -> None:
         transport = self.get_transport()
         if transport.is_readonly():
             with open("a", "w") as f:
@@ -1591,7 +1610,7 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual(d[2], (0, b"0"))
         self.assertEqual(d[3], (3, b"34"))
 
-    def test_readv_with_adjust_for_latency(self):
+    def test_readv_with_adjust_for_latency(self) -> None:
         transport = self.get_transport()
         # the adjust for latency flag expands the data region returned
         # according to a per-transport heuristic, so testing is a little
@@ -1607,7 +1626,7 @@ class TransportTests(TestTransportImplementation):
         else:
             transport.put_bytes("a", content)
 
-        def check_result_data(result_vector):
+        def check_result_data(result_vector: Iterable[tuple[int, bytes]]) -> None:
             for item in result_vector:
                 data_len = len(item[1])
                 self.assertEqual(content[item[0] : item[0] + data_len], item[1])
@@ -1674,7 +1693,7 @@ class TransportTests(TestTransportImplementation):
             self.assertTrue(result[0][0] + data_len >= 1034)
             check_result_data(result)
 
-    def test_readv_with_adjust_for_latency_with_big_file(self):
+    def test_readv_with_adjust_for_latency_with_big_file(self) -> None:
         transport = self.get_transport()
         # test from observed failure case.
         if transport.is_readonly():
@@ -1702,7 +1721,7 @@ class TransportTests(TestTransportImplementation):
                     found_items[pos] = True
         self.assertEqual([True] * 9, found_items)
 
-    def test_get_with_open_write_stream_sees_all_content(self):
+    def test_get_with_open_write_stream_sees_all_content(self) -> None:
         t = self.get_transport()
         if t.is_readonly():
             return
@@ -1713,7 +1732,7 @@ class TransportTests(TestTransportImplementation):
                 [(0, b"b"), (2, b"d")], list(t.readv("foo", ((0, 1), (2, 1))))
             )
 
-    def test_readv_short_read(self):
+    def test_readv_short_read(self) -> None:
         transport = self.get_transport()
         if transport.is_readonly():
             with open("a", "w") as f:
@@ -1744,14 +1763,14 @@ class TransportTests(TestTransportImplementation):
             [(12, 2)],
         )
 
-    def test_no_segment_parameters(self):
+    def test_no_segment_parameters(self) -> None:
         """Segment parameters should be stripped and stored in
         transport.segment_parameters.
         """
         transport = self.get_transport("foo")
         self.assertEqual({}, transport.get_segment_parameters())
 
-    def test_segment_parameters(self):
+    def test_segment_parameters(self) -> None:
         """Segment parameters should be stripped and stored in
         transport.get_segment_parameters().
         """
@@ -1761,7 +1780,7 @@ class TransportTests(TestTransportImplementation):
         transport = _mod_transport.get_transport_from_url(url)
         self.assertEqual(parameters, transport.get_segment_parameters())
 
-    def test_set_segment_parameters(self):
+    def test_set_segment_parameters(self) -> None:
         """Segment parameters can be set and show up in base."""
         transport = self.get_transport("foo")
         orig_base = transport.base
@@ -1773,7 +1792,7 @@ class TransportTests(TestTransportImplementation):
         self.assertEqual({}, transport.get_segment_parameters())
         self.assertEqual(orig_base, transport.base)
 
-    def test_stat_symlink(self):
+    def test_stat_symlink(self) -> None:
         # if a transport points directly to a symlink (and supports symlinks
         # at all) you can tell this.  helps with bug 32669.
         t = self.get_transport()
@@ -1785,7 +1804,7 @@ class TransportTests(TestTransportImplementation):
         st = t2.stat("")
         self.assertTrue(stat.S_ISLNK(st.st_mode))
 
-    def test_abspath_url_unquote_unreserved(self):
+    def test_abspath_url_unquote_unreserved(self) -> None:
         """URLs from abspath should have unreserved characters unquoted.
 
         Need consistent quoting notably for tildes, see lp:842223 for more.
@@ -1794,7 +1813,7 @@ class TransportTests(TestTransportImplementation):
         needlessly_escaped_dir = "%2D%2E%30%39%41%5A%5F%61%7A%7E/"
         self.assertEqual(t.base + "-.09AZ_az~", t.abspath(needlessly_escaped_dir))
 
-    def test_clone_url_unquote_unreserved(self):
+    def test_clone_url_unquote_unreserved(self) -> None:
         """Base URL of a cloned branch needs unreserved characters unquoted.
 
         Cloned transports should be prefix comparable for things like the
@@ -1806,9 +1825,9 @@ class TransportTests(TestTransportImplementation):
         t2 = t1.clone(needlessly_escaped_dir)
         self.assertEqual(t1.base + "-.09AZ_az~/", t2.base)
 
-    def test_hook_post_connection_one(self):
+    def test_hook_post_connection_one(self) -> None:
         """Fire post_connect hook after a ConnectedTransport is first used."""
-        log = []
+        log: list[Transport] = []
         Transport.hooks.install_named_hook("post_connect", log.append, None)
         t = self.get_transport()
         self.assertEqual([], log)
@@ -1818,9 +1837,9 @@ class TransportTests(TestTransportImplementation):
         else:
             self.assertEqual([], log)
 
-    def test_hook_post_connection_multi(self):
+    def test_hook_post_connection_multi(self) -> None:
         """Fire post_connect hook once per unshared underlying connection."""
-        log = []
+        log: list[Transport] = []
         Transport.hooks.install_named_hook("post_connect", log.append, None)
         t1 = self.get_transport()
         t2 = t1.clone(".")

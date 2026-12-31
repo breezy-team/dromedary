@@ -41,7 +41,9 @@ to build the certificate authority files (--ca) or the server files (--server).
 import optparse
 import os
 import sys
+from collections.abc import Callable, Iterable
 from subprocess import PIPE, CalledProcessError, Popen
+from typing import NoReturn
 
 # We want to use the right breezy: the one we are part of
 # FIXME: The following is correct but looks a bit ugly
@@ -54,32 +56,36 @@ import contextlib
 from dromedary.tests import ssl_certs
 
 
-def error(s):
+def error(s: str) -> NoReturn:
     print(s)
     exit(1)
 
 
-def needs(request, *paths):
+def needs(request: str, *paths: str) -> None:
     """Errors out if the specified path does not exists."""
     missing = [p for p in paths if not os.path.exists(p)]
     if missing:
         error(f"{request} needs: {','.join(missing)}")
 
 
-def rm_f(path):
+def rm_f(path: str) -> None:
     """Rm -f path."""
     with contextlib.suppress(BaseException):
         os.unlink(path)
 
 
-def _openssl(args, input=None):
+def _openssl(
+    args: list[str], input: str | None = None
+) -> tuple[int, bytes | None, bytes | None]:
     """Execute a command in a subproces feeding stdin with the provided input.
 
     :return: (returncode, stdout, stderr)
     """
     cmd = ["openssl"] + args
     proc = Popen(cmd, stdin=PIPE)
-    (stdout, stderr) = proc.communicate(input.encode("utf-8"))
+    (stdout, stderr) = proc.communicate(
+        None if input is None else input.encode("utf-8")
+    )
     if proc.returncode:
         # Basic error handling, all commands should succeed
         raise CalledProcessError(proc.returncode, cmd)
@@ -111,7 +117,7 @@ ssl_params = {
 }
 
 
-def build_ca_key():
+def build_ca_key() -> None:
     """Generate an ssl certificate authority private key."""
     key_path = ssl_certs.build_path("ca.key")
     rm_f(key_path)
@@ -121,7 +127,7 @@ def build_ca_key():
     )
 
 
-def build_ca_certificate():
+def build_ca_certificate() -> None:
     """Generate an ssl certificate authority private key."""
     key_path = ssl_certs.build_path("ca.key")
     needs("Building ca.crt", key_path)
@@ -153,7 +159,7 @@ def build_ca_certificate():
     )
 
 
-def build_server_key():
+def build_server_key() -> None:
     """Generate an ssl server private key.
 
     We generates a key with a password and then copy it without password so
@@ -174,7 +180,7 @@ def build_server_key():
     )
 
 
-def build_server_signing_request():
+def build_server_signing_request() -> None:
     """Create a CSR (certificate signing request) to get signed by the CA."""
     key_path = ssl_certs.build_path("server_with_pass.key")
     needs("Building server.csr", key_path)
@@ -195,7 +201,7 @@ def build_server_signing_request():
     )
 
 
-def sign_server_certificate():
+def sign_server_certificate() -> None:
     """CA signs server csr."""
     server_csr_path = ssl_certs.build_path("server.csr")
     ca_cert_path = ssl_certs.build_path("ca.crt")
@@ -230,10 +236,12 @@ def sign_server_certificate():
     )
 
 
-def build_ssls(name, options, builders):
+def build_ssls(
+    name: str, options: Iterable[str] | None, builders: dict[str, Callable[[], None]]
+) -> None:
     if options is not None:
         for item in options:
-            builder = builders.get(item, None)
+            builder = builders.get(item)
             if builder is None:
                 error(f"{item} is not a known {name}")
             builder()

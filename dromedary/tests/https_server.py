@@ -17,8 +17,12 @@
 """HTTPS test server, available when ssl python module is available."""
 
 import errno
+import socket
+import socketserver
 import ssl
 import sys
+from http.server import BaseHTTPRequestHandler
+from typing import TYPE_CHECKING, Any, cast
 
 from . import http_server, ssl_certs, test_server
 
@@ -27,7 +31,13 @@ from . import http_server, ssl_certs, test_server
 _PEER_GONE_ERRNOS = (errno.ENOTCONN, errno.ECONNRESET)
 
 
-def _wrap_socket_peer_gone_errnos():
+if TYPE_CHECKING:
+    _TCPServerMixinBase = test_server.TestingTCPServerMixin
+else:
+    _TCPServerMixinBase = object
+
+
+def _wrap_socket_peer_gone_errnos() -> tuple[int, ...]:
     # macOS reports EINVAL rather than ENOTCONN from getpeername() on a reset
     # connection, which ssl.SSLSocket._create() does not tolerate
     # (https://bugs.python.org/issue13721).
@@ -36,18 +46,20 @@ def _wrap_socket_peer_gone_errnos():
     return _PEER_GONE_ERRNOS
 
 
-class TestingHTTPSServerMixin:
-    def __init__(self, key_file, cert_file):
+class TestingHTTPSServerMixin(_TCPServerMixinBase):
+    def __init__(self, key_file: str, cert_file: str) -> None:
         self.key_file = key_file
         self.cert_file = cert_file
 
-    def _create_ssl_context(self):
+    def _create_ssl_context(self) -> ssl.SSLContext:
         ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         if self.cert_file:
             ssl_context.load_cert_chain(self.cert_file, self.key_file)
         return ssl_context
 
-    def _get_ssl_request(self, sock, addr):
+    def _get_ssl_request(
+        self, sock: socket.socket, addr: object
+    ) -> tuple[ssl.SSLSocket, Any]:
         """Wrap the socket with SSL."""
         ssl_context = self._create_ssl_context()
         ssl_sock = ssl_context.wrap_socket(
@@ -55,7 +67,7 @@ class TestingHTTPSServerMixin:
         )
         return ssl_sock, addr
 
-    def get_request(self):
+    def get_request(self) -> tuple[ssl.SSLSocket, Any]:
         wrap_errnos = _wrap_socket_peer_gone_errnos()
         ssl_context = self._create_ssl_context()
         while True:
@@ -73,7 +85,9 @@ class TestingHTTPSServerMixin:
                 self.clients.pop()
             sock.close()
 
-    def verify_request(self, request, client_address):
+    def verify_request(
+        self, request: test_server._Request, client_address: object
+    ) -> bool:
         """Verify the request.
 
         Return True if we should proceed with this request, False if we should
@@ -84,7 +98,7 @@ class TestingHTTPSServerMixin:
         )
         if serving:
             try:
-                request.do_handshake()
+                cast("ssl.SSLSocket", request).do_handshake()
             except ssl.SSLError:
                 # FIXME: We proabaly want more tests to capture which ssl
                 # errors are worth reporting but mostly our tests want an https
@@ -96,7 +110,7 @@ class TestingHTTPSServerMixin:
                 return False
         return serving
 
-    def ignored_exceptions_during_shutdown(self, e):
+    def ignored_exceptions_during_shutdown(self, e: BaseException) -> bool:
         base = test_server.TestingTCPServerMixin
         return base.ignored_exceptions_during_shutdown(self, e)
 
@@ -104,12 +118,12 @@ class TestingHTTPSServerMixin:
 class TestingHTTPSServer(TestingHTTPSServerMixin, http_server.TestingHTTPServer):
     def __init__(
         self,
-        server_address,
-        request_handler_class,
-        test_case_server,
-        key_file,
-        cert_file,
-    ):
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+        test_case_server: http_server.HttpServer,
+        key_file: str,
+        cert_file: str,
+    ) -> None:
         TestingHTTPSServerMixin.__init__(self, key_file, cert_file)
         http_server.TestingHTTPServer.__init__(
             self, server_address, request_handler_class, test_case_server
@@ -121,12 +135,12 @@ class TestingThreadingHTTPSServer(
 ):
     def __init__(
         self,
-        server_address,
-        request_handler_class,
-        test_case_server,
-        key_file,
-        cert_file,
-    ):
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+        test_case_server: http_server.HttpServer,
+        key_file: str,
+        cert_file: str,
+    ) -> None:
         TestingHTTPSServerMixin.__init__(self, key_file, cert_file)
         http_server.TestingThreadingHTTPServer.__init__(
             self, server_address, request_handler_class, test_case_server
@@ -138,27 +152,29 @@ class HTTPSServer(http_server.HttpServer):
 
     # The real servers depending on the protocol
     http_server_class = {
-        "HTTP/1.0": TestingHTTPSServer,  # type: ignore
-        "HTTP/1.1": TestingThreadingHTTPSServer,  # type: ignore
+        "HTTP/1.0": TestingHTTPSServer,
+        "HTTP/1.1": TestingThreadingHTTPSServer,
     }
 
     # Provides usable defaults since an https server requires both a
     # private key and a certificate to work.
     def __init__(
         self,
-        request_handler=http_server.TestingHTTPRequestHandler,
-        protocol_version=None,
-        key_file=ssl_certs.build_path("server_without_pass.key"),  # noqa: B008
-        cert_file=ssl_certs.build_path("server.crt"),  # noqa: B008
-    ):
+        request_handler: type[
+            BaseHTTPRequestHandler
+        ] = http_server.TestingHTTPRequestHandler,
+        protocol_version: str | None = None,
+        key_file: str = ssl_certs.build_path("server_without_pass.key"),
+        cert_file: str = ssl_certs.build_path("server.crt"),
+    ) -> None:
         http_server.HttpServer.__init__(
             self, request_handler=request_handler, protocol_version=protocol_version
         )
         self.key_file = key_file
         self.cert_file = cert_file
-        self.temp_files = []
+        self.temp_files: list[str] = []
 
-    def create_server(self):
+    def create_server(self) -> test_server.TestingTCPServerMixin:
         return self.server_class(
             (self.host, self.port),
             self.request_handler_class,

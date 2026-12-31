@@ -31,7 +31,7 @@ except DependencyNotPresent:
 
 @unittest.skipIf(GioTransport is None, "dromedary built without the gio feature")
 class GioTransportTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         if GioTransport is None:
             self.skipTest("dromedary built without the gio feature")
         self._dir = tempfile.TemporaryDirectory()
@@ -39,16 +39,16 @@ class GioTransportTests(unittest.TestCase):
         self.base = "gio+" + urlutils.local_path_to_url(self._dir.name) + "/"
         self.t = GioTransport(self.base)
 
-    def test_external_url_round_trips(self):
+    def test_external_url_round_trips(self) -> None:
         self.assertEqual(self.base, self.t.external_url())
 
-    def test_put_get_has(self):
+    def test_put_get_has(self) -> None:
         self.assertFalse(self.t.has("hello"))
         self.t.put_bytes("hello", b"world")
         self.assertTrue(self.t.has("hello"))
         self.assertEqual(b"world", self.t.get_bytes("hello"))
 
-    def test_mkdir_stat_list(self):
+    def test_mkdir_stat_list(self) -> None:
         self.t.mkdir("d")
         self.t.put_bytes("d/a", b"1")
         self.t.put_bytes("d/b", b"22")
@@ -56,7 +56,7 @@ class GioTransportTests(unittest.TestCase):
         st = self.t.stat("d/a")
         self.assertEqual(1, st.st_size)
 
-    def test_rename_and_delete(self):
+    def test_rename_and_delete(self) -> None:
         self.t.put_bytes("a", b"hi")
         self.t.rename("a", "b")
         self.assertFalse(self.t.has("a"))
@@ -64,7 +64,7 @@ class GioTransportTests(unittest.TestCase):
         self.t.delete("b")
         self.assertFalse(self.t.has("b"))
 
-    def test_append_extends_file(self):
+    def test_append_extends_file(self) -> None:
         self.t.put_bytes("f", b"abc")
         from io import BytesIO
 
@@ -72,13 +72,13 @@ class GioTransportTests(unittest.TestCase):
         self.assertEqual(3, offset)
         self.assertEqual(b"abcDEF", self.t.get_bytes("f"))
 
-    def test_clone_descends(self):
+    def test_clone_descends(self) -> None:
         self.t.mkdir("sub")
         self.t.put_bytes("sub/inside", b"x")
         sub = self.t.clone("sub")
         self.assertEqual(b"x", sub.get_bytes("inside"))
 
-    def test_missing_file_raises(self):
+    def test_missing_file_raises(self) -> None:
         from dromedary.errors import NoSuchFile
 
         self.assertRaises(NoSuchFile, self.t.get_bytes, "nope")

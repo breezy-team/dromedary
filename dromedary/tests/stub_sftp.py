@@ -18,55 +18,75 @@
 Adapted from the one in paramiko's unit tests.
 """
 
+import errno
+import logging
 import os
 import socket
 import socketserver
 import sys
 import time
+from typing import IO, Any
 
 import paramiko
+from paramiko.common import AUTH_SUCCESSFUL, OPEN_SUCCEEDED
+from paramiko.sftp import SFTP_FAILURE, SFTP_OK
 
+import dromedary
 from dromedary import ssh
 from dromedary.ssh.paramiko import ParamikoVendor
 
-from .. import osutils, trace, urlutils
+from .. import osutils, urlutils
 from . import test_server
+
+logger = logging.getLogger(__name__)
+
+
+def _convert_errno(e: OSError) -> int:
+    """Return the SFTP status code for an OSError."""
+    if e.errno is None:
+        return SFTP_FAILURE
+    return paramiko.SFTPServer.convert_errno(e.errno)
 
 
 class StubServer(paramiko.ServerInterface):
-    def __init__(self, test_case_server):
+    def __init__(self, test_case_server: "SFTPServer") -> None:
         paramiko.ServerInterface.__init__(self)
         self.log = test_case_server.log
 
-    def check_auth_password(self, username, password):
+    def check_auth_password(self, username: str, password: str) -> int:
         # all are allowed
         self.log(f"sftpserver - authorizing: {username}")
-        return paramiko.AUTH_SUCCESSFUL
+        return AUTH_SUCCESSFUL
 
-    def check_channel_request(self, kind, chanid):
+    def check_channel_request(self, kind: str, chanid: int) -> int:
         self.log(f"sftpserver - channel request: {kind}, {chanid}")
-        return paramiko.OPEN_SUCCEEDED
+        return OPEN_SUCCEEDED
 
 
 class StubSFTPHandle(paramiko.SFTPHandle):
-    def stat(self):
+    filename: str
+    readfile: IO[bytes]
+    writefile: IO[bytes]
+
+    def stat(self) -> paramiko.SFTPAttributes | int:
         try:
             return paramiko.SFTPAttributes.from_stat(os.fstat(self.readfile.fileno()))
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
 
-    def chattr(self, attr):
+    def chattr(self, attr: paramiko.SFTPAttributes) -> int:
         # python doesn't have equivalents to fchown or fchmod, so we have to
         # use the stored filename
-        trace.mutter("Changing permissions on %s to %s", self.filename, attr)
+        logger.debug("Changing permissions on %s to %s", self.filename, attr)
         try:
             paramiko.SFTPServer.set_file_attr(self.filename, attr)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
+        return SFTP_OK
 
 
 class StubSFTPServer(paramiko.SFTPServerInterface):
-    def __init__(self, server, root, home=None):
+    def __init__(self, server: StubServer, root: str, home: str | None = None) -> None:
         paramiko.SFTPServerInterface.__init__(self, server)
         # All paths are actually relative to 'root'.
         # this is like implementing chroot().
@@ -83,7 +103,7 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
             self.home = self.home[1:]
         server.log("sftpserver - new connection")
 
-    def _realpath(self, path):
+    def _realpath(self, path: str) -> str:
         # paths returned from self.canonicalize() always start with
         # a path separator. So if 'root' is just '/', this would cause
         # a double slash at the beginning '//home/dir'.
@@ -93,7 +113,7 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
 
     if sys.platform == "win32":
 
-        def canonicalize(self, path):
+        def canonicalize(self, path: str) -> str:
             # Win32 sftp paths end up looking like
             #     sftp://host@foo/h:/foo/bar
             # which means absolute paths look like:
@@ -110,20 +130,20 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
                 return os.path.normpath(os.path.join(self.home, thispath))
     else:
 
-        def canonicalize(self, path):
+        def canonicalize(self, path: str) -> str:
             if os.path.isabs(path):
                 return osutils.normpath(path)
             else:
                 return osutils.normpath("/" + os.path.join(self.home, path))
 
-    def chattr(self, path, attr):
+    def chattr(self, path: str, attr: paramiko.SFTPAttributes) -> int:
         try:
             paramiko.SFTPServer.set_file_attr(path, attr)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
-        return paramiko.SFTP_OK
+            return _convert_errno(e)
+        return SFTP_OK
 
-    def list_folder(self, path):
+    def list_folder(self, path: str) -> list[paramiko.SFTPAttributes] | int:
         path = self._realpath(path)
         try:
             out = []
@@ -136,37 +156,40 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
                 out.append(attr)
             return out
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
 
-    def stat(self, path):
+    def stat(self, path: str) -> paramiko.SFTPAttributes | int:
         path = self._realpath(path)
         try:
             return paramiko.SFTPAttributes.from_stat(os.stat(path))
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
 
-    def lstat(self, path):
+    def lstat(self, path: str) -> paramiko.SFTPAttributes | int:
         path = self._realpath(path)
         try:
             return paramiko.SFTPAttributes.from_stat(os.lstat(path))
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
 
-    def open(self, path, flags, attr):
+    def open(
+        self, path: str, flags: int, attr: paramiko.SFTPAttributes
+    ) -> paramiko.SFTPHandle | int:
         path = self._realpath(path)
         try:
             flags |= getattr(os, "O_BINARY", 0)
-            if getattr(attr, "st_mode", None):
-                fd = os.open(path, flags, attr.st_mode)
+            mode = getattr(attr, "st_mode", None)
+            if mode:
+                fd = os.open(path, flags, mode)
             else:
                 # os.open() defaults to 0777 which is
                 # an odd default mode for files
                 fd = os.open(path, flags, 0o666)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
 
         if (flags & os.O_CREAT) and (attr is not None):
-            attr._flags &= ~attr.FLAG_PERMISSIONS
+            attr._flags &= ~attr.FLAG_PERMISSIONS  # type: ignore[attr-defined]
             paramiko.SFTPServer.set_file_attr(path, attr)
         if flags & os.O_WRONLY:
             fstr = "wb"
@@ -178,69 +201,70 @@ class StubSFTPServer(paramiko.SFTPServerInterface):
         try:
             f = os.fdopen(fd, fstr)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
         fobj = StubSFTPHandle()
         fobj.filename = path
         fobj.readfile = f
         fobj.writefile = f
         return fobj
 
-    def remove(self, path):
+    def remove(self, path: str) -> int:
         path = self._realpath(path)
         try:
             os.remove(path)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
-        return paramiko.SFTP_OK
+            return _convert_errno(e)
+        return SFTP_OK
 
-    def rename(self, oldpath, newpath):
+    def rename(self, oldpath: str, newpath: str) -> int:
         oldpath = self._realpath(oldpath)
         newpath = self._realpath(newpath)
         try:
             os.rename(oldpath, newpath)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
-        return paramiko.SFTP_OK
+            return _convert_errno(e)
+        return SFTP_OK
 
-    def symlink(self, target_path, path):
+    def symlink(self, target_path: str, path: str) -> int:
         path = self._realpath(path)
         try:
             os.symlink(target_path, path)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
-        return paramiko.SFTP_OK
+            return _convert_errno(e)
+        return SFTP_OK
 
-    def readlink(self, path):
+    def readlink(self, path: str) -> str | int:
         path = self._realpath(path)
         try:
             target_path = os.readlink(path)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
+            return _convert_errno(e)
         return target_path
 
-    def mkdir(self, path, attr):
+    def mkdir(self, path: str, attr: paramiko.SFTPAttributes) -> int:
         path = self._realpath(path)
         try:
             # Using getattr() in case st_mode is None or 0
             # both evaluate to False
-            if getattr(attr, "st_mode", None):
-                os.mkdir(path, attr.st_mode)
+            mode = getattr(attr, "st_mode", None)
+            if mode:
+                os.mkdir(path, mode)
             else:
                 os.mkdir(path)
             if attr is not None:
-                attr._flags &= ~attr.FLAG_PERMISSIONS
+                attr._flags &= ~attr.FLAG_PERMISSIONS  # type: ignore[attr-defined]
                 paramiko.SFTPServer.set_file_attr(path, attr)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
-        return paramiko.SFTP_OK
+            return _convert_errno(e)
+        return SFTP_OK
 
-    def rmdir(self, path):
+    def rmdir(self, path: str) -> int:
         path = self._realpath(path)
         try:
             os.rmdir(path)
         except OSError as e:
-            return paramiko.SFTPServer.convert_errno(e.errno)
-        return paramiko.SFTP_OK
+            return _convert_errno(e)
+        return SFTP_OK
 
     # removed: chattr
     # (nothing in bzr's sftp transport uses those)
@@ -283,7 +307,7 @@ class SocketDelay:
     prevent the proxy being bypassed.
     """
 
-    simulated_time = 0
+    simulated_time = 0.0
     _proxied_arguments = dict.fromkeys(
         [
             "close",
@@ -298,7 +322,13 @@ class SocketDelay:
         ]
     )
 
-    def __init__(self, sock, latency, bandwidth=1.0, really_sleep=True):
+    def __init__(
+        self,
+        sock: socket.socket,
+        latency: float,
+        bandwidth: float = 1.0,
+        really_sleep: bool = True,
+    ) -> None:
         """:param bandwith: simulated bandwith (MegaBit)
         :param really_sleep: If set to false, the SocketDelay will just
         increase a counter, instead of calling time.sleep. This is useful for
@@ -306,27 +336,28 @@ class SocketDelay:
         """
         self.sock = sock
         self.latency = latency
+        self.bandwidth = bandwidth
         self.really_sleep = really_sleep
         self.time_per_byte = 1 / (bandwidth / 8.0 * 1024 * 1024)
         self.new_roundtrip = False
 
-    def sleep(self, s):
+    def sleep(self, s: float) -> None:
         if self.really_sleep:
             time.sleep(s)
         else:
             SocketDelay.simulated_time += s
 
-    def __getattr__(self, attr):
+    def __getattr__(self, attr: str) -> object:
         if attr in SocketDelay._proxied_arguments:
             return getattr(self.sock, attr)
         raise AttributeError(f"'SocketDelay' object has no attribute {attr!r}")
 
-    def dup(self):
+    def dup(self) -> "SocketDelay":
         return SocketDelay(
-            self.sock.dup(), self.latency, self.time_per_byte, self._sleep
+            self.sock.dup(), self.latency, self.bandwidth, self.really_sleep
         )
 
-    def recv(self, *args):
+    def recv(self, *args: int) -> bytes:
         data = self.sock.recv(*args)
         if data and self.new_roundtrip:
             self.new_roundtrip = False
@@ -334,14 +365,14 @@ class SocketDelay:
         self.sleep(len(data) * self.time_per_byte)
         return data
 
-    def sendall(self, data, flags=0):
+    def sendall(self, data: bytes, flags: int = 0) -> None:
         if not self.new_roundtrip:
             self.new_roundtrip = True
             self.sleep(self.latency)
         self.sleep(len(data) * self.time_per_byte)
         return self.sock.sendall(data, flags)
 
-    def send(self, data, flags=0):
+    def send(self, data: bytes, flags: int = 0) -> int:
         if not self.new_roundtrip:
             self.new_roundtrip = True
             self.sleep(self.latency)
@@ -351,14 +382,19 @@ class SocketDelay:
 
 
 class TestingSFTPConnectionHandler(socketserver.BaseRequestHandler):
-    def setup(self):
+    server: "TestingSFTPServer"
+
+    def setup(self) -> None:
         self.wrap_for_latency()
         tcs = self.server.test_case_server
         ptrans = paramiko.Transport(self.request)
         self.paramiko_transport = ptrans
         # Set it to a channel under 'bzr' so that we get debug info
         ptrans.set_log_channel("brz.paramiko.transport")
-        ptrans.add_server_key(tcs.get_host_key())
+        host_key = tcs.get_host_key()
+        if host_key is None:
+            raise AssertionError("SSH connections require a host key")
+        ptrans.add_server_key(host_key)
         ptrans.set_subsystem_handler(
             "sftp",
             paramiko.SFTPServer,
@@ -370,7 +406,7 @@ class TestingSFTPConnectionHandler(socketserver.BaseRequestHandler):
         # This blocks until the key exchange has been done
         ptrans.start_server(None, server)
 
-    def finish(self):
+    def finish(self) -> None:
         # Wait for the conversation to finish, when the paramiko.Transport
         # thread finishes
         # TODO: Consider timing out after XX seconds rather than hanging.
@@ -378,7 +414,7 @@ class TestingSFTPConnectionHandler(socketserver.BaseRequestHandler):
         #       paramiko_transport.getException().
         self.paramiko_transport.join()
 
-    def wrap_for_latency(self):
+    def wrap_for_latency(self) -> None:
         tcs = self.server.test_case_server
         if tcs.add_latency:
             # Give the socket (which the request really is) a latency adding
@@ -387,29 +423,29 @@ class TestingSFTPConnectionHandler(socketserver.BaseRequestHandler):
 
 
 class TestingSFTPWithoutSSHConnectionHandler(TestingSFTPConnectionHandler):
-    def setup(self):
+    def setup(self) -> None:
         self.wrap_for_latency()
         # Re-import these as locals, so that they're still accessible during
         # interpreter shutdown (when all module globals get set to None, leading
         # to confusing errors like "'NoneType' object has no attribute 'error'".
 
         class FakeChannel:
-            def __init__(self, sock):
+            def __init__(self, sock: socket.socket) -> None:
                 self._socket = sock
 
-            def get_transport(self):
+            def get_transport(self) -> "FakeChannel":
                 return self
 
-            def get_log_channel(self):
+            def get_log_channel(self) -> str:
                 return "brz.paramiko"
 
-            def get_name(self):
+            def get_name(self) -> str:
                 return "1"
 
-            def get_hexdump(self):
+            def get_hexdump(self) -> bool:
                 return False
 
-            def close(self):
+            def close(self) -> None:
                 # Close the underlying socket to ensure that any blocking recv()
                 # calls will be interrupted and return, preventing hangs during
                 # server shutdown.
@@ -421,7 +457,7 @@ class TestingSFTPWithoutSSHConnectionHandler(TestingSFTPConnectionHandler):
         tcs = self.server.test_case_server
         fake_channel = FakeChannel(self.request)
         sftp_server = paramiko.SFTPServer(
-            fake_channel,
+            fake_channel,  # type: ignore[arg-type]
             "sftp",
             StubServer(tcs),
             StubSFTPServer,
@@ -431,7 +467,9 @@ class TestingSFTPWithoutSSHConnectionHandler(TestingSFTPConnectionHandler):
         self.sftp_server = sftp_server
         try:
             sftp_server.start_subsystem(
-                "sftp", None, ssh.SocketAsChannelAdapter(self.request)
+                "sftp",
+                None,  # type: ignore[arg-type]
+                ssh.SocketAsChannelAdapter(self.request),  # type: ignore[arg-type]
             )
         except OSError as e:
             if (len(e.args) > 0) and (e.args[0] == errno.EPIPE):
@@ -441,12 +479,17 @@ class TestingSFTPWithoutSSHConnectionHandler(TestingSFTPConnectionHandler):
             else:
                 raise
 
-    def finish(self):
+    def finish(self) -> None:
         self.sftp_server.finish_subsystem()
 
 
 class TestingSFTPServer(test_server.TestingThreadingTCPServer):
-    def __init__(self, server_address, request_handler_class, test_case_server):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        request_handler_class: type[socketserver.BaseRequestHandler],
+        test_case_server: "SFTPServer",
+    ) -> None:
         test_server.TestingThreadingTCPServer.__init__(
             self, server_address, request_handler_class
         )
@@ -456,39 +499,44 @@ class TestingSFTPServer(test_server.TestingThreadingTCPServer):
 class SFTPServer(test_server.TestingTCPServerInAThread):
     """Common code for SFTP server facilities."""
 
-    def __init__(self, server_interface=StubServer):
+    def __init__(self, server_interface: type[StubServer] = StubServer) -> None:
         self.host = "127.0.0.1"
         self.port = 0
         super().__init__(
             (self.host, self.port), TestingSFTPServer, TestingSFTPConnectionHandler
         )
-        self._original_vendor = None
-        self._vendor = ParamikoVendor()
+        self._original_vendor: ssh.SSHVendor | None = None
+        self._vendor: ssh.SSHVendor = ParamikoVendor()
         self._server_interface = server_interface
-        self._host_key = None
-        self.logs = []
-        self.add_latency = 0
-        self._homedir = None
-        self._server_homedir = None
-        self._root = None
+        self._host_key: paramiko.PKey | None = None
+        self.logs: list[str] = []
+        self.add_latency = 0.0
+        self._homedir: str | None = None
+        self._server_homedir: str | None = None
+        self._root: str | None = None
 
-    def _get_sftp_url(self, path):
+    def _get_homedir(self) -> str:
+        if self._homedir is None:
+            raise AssertionError("server is not started")
+        return self._homedir
+
+    def _get_sftp_url(self, path: str) -> str:
         """Calculate an sftp url to this server for path."""
         return f"sftp://foo:bar@{self.host}:{self.port}/{path}"
 
-    def log(self, message):
+    def log(self, message: str) -> None:
         """StubServer uses this to log when a new server is created."""
         self.logs.append(message)
 
-    def create_server(self):
+    def create_server(self) -> test_server.TestingTCPServerMixin:
         server = self.server_class(
             (self.host, self.port), self.request_handler_class, self
         )
         return server
 
-    def get_host_key(self):
+    def get_host_key(self) -> paramiko.PKey | None:
         if self._host_key is None:
-            key_file = osutils.pathjoin(self._homedir, "test_rsa.key")
+            key_file = osutils.pathjoin(self._get_homedir(), "test_rsa.key")
             f = open(key_file, "w")
             try:
                 f.write(STUB_SERVER_KEY)
@@ -497,7 +545,7 @@ class SFTPServer(test_server.TestingTCPServerInAThread):
             self._host_key = paramiko.RSAKey.from_private_key_file(key_file)
         return self._host_key
 
-    def start_server(self, backing_server=None):
+    def start_server(self, backing_server: dromedary.Server | None = None) -> None:
         # XXX: TODO: make sftpserver back onto backing_server rather than local
         # disk.
         if not (
@@ -523,13 +571,13 @@ class SFTPServer(test_server.TestingTCPServerInAThread):
             self._root = ""
         super().start_server()
 
-    def stop_server(self):
+    def stop_server(self) -> None:
         try:
             super().stop_server()
         finally:
             ssh._ssh_vendor_manager._cached_ssh_vendor = self._original_vendor
 
-    def get_bogus_url(self):
+    def get_bogus_url(self) -> str:
         """See dromedary.Server.get_bogus_url."""
         # this is chosen to try to prevent trouble with proxies, weird dns, etc
         # we bind a random socket, so that we get a guaranteed unused port
@@ -542,9 +590,9 @@ class SFTPServer(test_server.TestingTCPServerInAThread):
 class SFTPFullAbsoluteServer(SFTPServer):
     """A test server for sftp transports, using absolute urls and ssh."""
 
-    def get_url(self):
+    def get_url(self) -> str:
         """See dromedary.Server.get_url."""
-        homedir = self._homedir
+        homedir = self._get_homedir()
         if sys.platform != "win32":
             # Remove the initial '/' on all platforms but win32
             homedir = homedir[1:]
@@ -554,21 +602,21 @@ class SFTPFullAbsoluteServer(SFTPServer):
 class SFTPServerWithoutSSH(SFTPServer):
     """An SFTP server that uses a simple TCP socket pair rather than SSH."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self._vendor = ssh.LoopbackVendor()
         self.request_handler_class = TestingSFTPWithoutSSHConnectionHandler
 
-    def get_host_key(self):
+    def get_host_key(self) -> None:
         return None
 
 
 class SFTPAbsoluteServer(SFTPServerWithoutSSH):
     """A test server for sftp transports, using absolute urls."""
 
-    def get_url(self):
+    def get_url(self) -> str:
         """See dromedary.Server.get_url."""
-        homedir = self._homedir
+        homedir = self._get_homedir()
         if sys.platform != "win32":
             # Remove the initial '/' on all platforms but win32
             homedir = homedir[1:]
@@ -578,7 +626,7 @@ class SFTPAbsoluteServer(SFTPServerWithoutSSH):
 class SFTPHomeDirServer(SFTPServerWithoutSSH):
     """A test server for sftp transports, using homedir relative urls."""
 
-    def get_url(self):
+    def get_url(self) -> str:
         """See dromedary.Server.get_url."""
         return self._get_sftp_url("%7E/")
 
@@ -589,8 +637,8 @@ class SFTPSiblingAbsoluteServer(SFTPAbsoluteServer):
     It does this by serving from a deeply-nested directory that doesn't exist.
     """
 
-    def create_server(self):
+    def create_server(self) -> test_server.TestingTCPServerMixin:
         # FIXME: Can't we do that in a cleaner way ? -- vila 20100623
-        server = super().create_server()
+        server: Any = super().create_server()
         server._server_homedir = "/dev/noone/runs/tests/here"
         return server
