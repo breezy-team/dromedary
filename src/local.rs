@@ -52,7 +52,13 @@ impl WriteStream for File {
     }
 }
 
-impl ReadStream for File {}
+impl ReadStream for File {
+    #[cfg(unix)]
+    fn raw_fd(&self) -> Option<std::os::fd::RawFd> {
+        use std::os::fd::AsRawFd;
+        Some(self.as_raw_fd())
+    }
+}
 
 impl LocalTransport {
     pub fn new(base: &str) -> Result<Self> {
