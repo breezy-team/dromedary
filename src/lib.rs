@@ -120,45 +120,14 @@ pub fn map_io_err_to_transport_err(err: std::io::Error, path: Option<&str>) -> E
         std::io::ErrorKind::PermissionDenied => {
             Error::PermissionDenied(path.map(|p| p.to_string()))
         }
-        // use of unstable library feature 'io_error_more'
-        // https://github.com/rust-lang/rust/issues/86442
-        //
-        // std::io::ErrorKind::NotADirectoryError => Error::NotADirectoryError(None),
-        // std::io::ErrorKind::IsADirectoryError => Error::IsADirectoryError(None),
-        _ => {
-            #[cfg(unix)]
-            {
-                match err.raw_os_error() {
-                    Some(e) if e == libc::ENOTDIR => {
-                        Error::NotADirectoryError(path.map(|p| p.to_string()))
-                    }
-                    Some(e) if e == libc::EISDIR => {
-                        Error::IsADirectoryError(path.map(|p| p.to_string()))
-                    }
-                    Some(e) if e == libc::ENOTEMPTY => {
-                        Error::DirectoryNotEmptyError(path.map(|p| p.to_string()))
-                    }
-                    _ => Error::Io(err),
-                }
-            }
-            #[cfg(windows)]
-            {
-                // Windows error codes from winerror.h. Mirror the unix
-                // mapping above for the equivalents that show up via
-                // `std::fs` operations.
-                const ERROR_DIRECTORY: i32 = 267; // The directory name is invalid.
-                const ERROR_DIR_NOT_EMPTY: i32 = 145;
-                match err.raw_os_error() {
-                    Some(e) if e == ERROR_DIRECTORY => {
-                        Error::NotADirectoryError(path.map(|p| p.to_string()))
-                    }
-                    Some(e) if e == ERROR_DIR_NOT_EMPTY => {
-                        Error::DirectoryNotEmptyError(path.map(|p| p.to_string()))
-                    }
-                    _ => Error::Io(err),
-                }
-            }
+        // Match on the kind rather than raw_os_error(), which is None for
+        // errors that have been wrapped, e.g. by tempfile.
+        std::io::ErrorKind::NotADirectory => Error::NotADirectoryError(path.map(|p| p.to_string())),
+        std::io::ErrorKind::IsADirectory => Error::IsADirectoryError(path.map(|p| p.to_string())),
+        std::io::ErrorKind::DirectoryNotEmpty => {
+            Error::DirectoryNotEmptyError(path.map(|p| p.to_string()))
         }
+        _ => Error::Io(err),
     }
 }
 
@@ -905,3 +874,27 @@ pub mod filelock;
 pub mod lock;
 
 pub mod urlutils;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::ErrorKind;
+
+    #[test]
+    fn test_map_wrapped_io_err() {
+        let map =
+            |kind| map_io_err_to_transport_err(std::io::Error::new(kind, "wrapped"), Some("a"));
+        assert!(matches!(
+            map(ErrorKind::NotADirectory),
+            Error::NotADirectoryError(Some(p)) if p == "a"
+        ));
+        assert!(matches!(
+            map(ErrorKind::IsADirectory),
+            Error::IsADirectoryError(Some(p)) if p == "a"
+        ));
+        assert!(matches!(
+            map(ErrorKind::DirectoryNotEmpty),
+            Error::DirectoryNotEmptyError(Some(p)) if p == "a"
+        ));
+    }
+}
