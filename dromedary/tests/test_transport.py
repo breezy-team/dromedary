@@ -869,6 +869,17 @@ class TestLocalTransports(tests.TestCase):
 
 
 class TestLocalTransportMutation(tests.TestCaseInTempDir):
+    def test_get_fileno(self):
+        if sys.platform == "win32":
+            raise tests.TestNotApplicable("fileno() is only available on Unix")
+        self.build_tree_contents([("a", b"contents")])
+        t = transport.get_transport_from_path(".")
+        with t.get("a") as f:
+            self.assertEqual(
+                os.stat("a").st_ino,
+                os.fstat(f.fileno()).st_ino,
+            )
+
     def test_local_transport_mkdir(self):
         here = osutils.abspath(".")
         t = transport.get_transport_from_path(here)

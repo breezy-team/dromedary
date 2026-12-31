@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use url::Url;
 
+#[cfg(unix)]
+import_exception!(io, UnsupportedOperation);
 import_exception!(dromedary.errors, TransportError);
 import_exception!(dromedary.errors, NotLocalUrl);
 import_exception!(dromedary.errors, InProcessTransport);
@@ -339,9 +341,17 @@ struct PyStat {
     st_mtime: Option<f64>,
 }
 
-trait BufReadStream: BufRead + Seek {}
+trait BufReadStream: BufRead + Seek {
+    #[cfg(unix)]
+    fn raw_fd(&self) -> Option<std::os::fd::RawFd>;
+}
 
-impl BufReadStream for BufReader<Box<dyn ReadStream + Sync + Send>> {}
+impl BufReadStream for BufReader<Box<dyn ReadStream + Sync + Send>> {
+    #[cfg(unix)]
+    fn raw_fd(&self) -> Option<std::os::fd::RawFd> {
+        self.get_ref().raw_fd()
+    }
+}
 
 #[pyclass]
 struct PyBufReadStream {
@@ -504,6 +514,13 @@ impl PyBufReadStream {
         }
         buf.truncate(ret);
         Ok(Some(PyBytes::new(py, &buf)))
+    }
+
+    #[cfg(unix)]
+    fn fileno(&self) -> PyResult<std::os::fd::RawFd> {
+        self.f
+            .raw_fd()
+            .ok_or_else(|| UnsupportedOperation::new_err("fileno"))
     }
 
     fn close(&mut self) -> PyResult<()> {

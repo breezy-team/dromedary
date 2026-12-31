@@ -253,7 +253,13 @@ pub trait WriteStream: std::io::Write {
     fn sync_data(&self) -> std::io::Result<()>;
 }
 
-pub trait ReadStream: Read + Seek {}
+pub trait ReadStream: Read + Seek {
+    /// The file descriptor, if this reads from a file.
+    #[cfg(unix)]
+    fn raw_fd(&self) -> Option<std::os::fd::RawFd> {
+        None
+    }
+}
 
 /// A transport is `Any`, so code holding a `dyn Transport` can upcast it to
 /// `dyn Any` and downcast to the concrete type, e.g. to get at the Python
