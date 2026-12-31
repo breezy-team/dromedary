@@ -379,7 +379,7 @@ def _win32_normpath(path: str) -> str:
             host_end = unified.find("/", 2)
             host_part = unified if host_end == -1 else unified[:host_end]
             tail = "" if host_end == -1 else unified[host_end + 1 :]
-            stack = []
+            stack: list[str] = []
             for segment in tail.split("/"):
                 if segment == "..":
                     if stack:

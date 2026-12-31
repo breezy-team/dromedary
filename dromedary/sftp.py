@@ -32,7 +32,7 @@ import random
 import stat
 import sys
 import time
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Callable, Generator, Iterator, Sequence
 from typing import IO, Literal, NoReturn, Protocol, cast
 
 from dromedary import (
@@ -159,7 +159,7 @@ class _SFTPReadvHelper:
 
     def __init__(
         self,
-        original_offsets: list[tuple[int, int]],
+        original_offsets: Sequence[tuple[int, int]],
         relpath: str,
         _report_activity: Callable[[int, Literal["read", "write"]], None],
     ) -> None:
@@ -478,7 +478,7 @@ class SFTPTransport(
             return bytes
 
     def _readv(
-        self, relpath: str, offsets: list[tuple[int, int]]
+        self, relpath: str, offsets: Sequence[tuple[int, int]]
     ) -> Iterator[tuple[int, bytes]]:
         """See Transport.readv()."""
         # We overload the default readv() because we want to use a file
@@ -507,7 +507,7 @@ class SFTPTransport(
         return 64 * 1024
 
     def _sftp_readv(
-        self, fp: _SFTPFile, offsets: list[tuple[int, int]], relpath: str
+        self, fp: _SFTPFile, offsets: Sequence[tuple[int, int]], relpath: str
     ) -> Generator[tuple[int, bytes], None, None]:
         """Use the readv() member of fp to do async readv.
 

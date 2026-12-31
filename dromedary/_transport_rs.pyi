@@ -1,24 +1,24 @@
 """Type stubs for the _transport_rs compiled Rust extension."""
 
 import os
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import IO, Literal, Self
 
 def coalesce_offsets(
-    offsets: list[tuple[int, int]],
+    offsets: Sequence[tuple[int, int]],
     limit: int | None = None,
     fudge_factor: int | None = None,
     max_size: int | None = None,
 ) -> list[tuple[int, int, list[tuple[int, int]]]]: ...
 def seek_and_read(
     file: IO[bytes],
-    offsets: list[tuple[int, int]],
+    offsets: Sequence[tuple[int, int]],
     max_readv_combine: int | None = None,
     bytes_to_read_before_seek: int | None = None,
     path: str | None = None,
 ) -> Iterator[tuple[int, bytes]]: ...
 def sort_expand_and_combine(
-    offsets: list[tuple[int, int]],
+    offsets: Sequence[tuple[int, int]],
     upper_limit: int | None = None,
     recommended_page_size: int | None = None,
 ) -> list[tuple[int, int]]: ...
@@ -85,7 +85,7 @@ class _TransportBase:
     def readv(
         self,
         path: str,
-        offsets: list[tuple[int, int]],
+        offsets: Sequence[tuple[int, int]],
         adjust_for_latency: bool | None = None,
         upper_limit: int | None = None,
     ) -> Iterator[tuple[int, bytes]]: ...
@@ -117,13 +117,28 @@ class ConnectedTransport(_ConnectedTransportBase): ...
 class TransportDecorator(_TransportBase): ...
 
 class ReadLock:
+    def __new__(
+        cls, filename: str | os.PathLike[str], strict_locks: bool | None = None
+    ) -> Self: ...
+    @property
+    def f(self) -> IO[bytes]: ...
+    def temporary_write_lock(
+        self,
+    ) -> tuple[Literal[True], TemporaryWriteLock] | tuple[Literal[False], Self]: ...
     def unlock(self) -> None: ...
 
 class WriteLock:
+    def __new__(
+        cls, filename: str | os.PathLike[str], strict_locks: bool | None = None
+    ) -> Self: ...
+    @property
+    def f(self) -> IO[bytes]: ...
     def unlock(self) -> None: ...
 
 class TemporaryWriteLock:
-    def unlock(self) -> None: ...
+    @property
+    def f(self) -> IO[bytes]: ...
+    def restore_read_lock(self) -> ReadLock: ...
 
 class ReadvIter:
     def __iter__(self) -> ReadvIter: ...
@@ -379,10 +394,14 @@ class ssh:
     class LSHSubprocessVendor:
         executable_path: str | None
         def connect_ssh(
-            self, username: str, host: str, command: list[str], port: int | None = None
+            self,
+            username: str | None,
+            host: str,
+            command: list[str],
+            port: int | None = None,
         ) -> ssh.SSHSubprocessConnection: ...
         def spawn_sftp(
-            self, username: str, host: str, port: int | None = None
+            self, username: str | None, host: str, port: int | None = None
         ) -> int: ...
 
     class LoopbackVendor:
@@ -391,19 +410,27 @@ class ssh:
     class OpenSSHSubprocessVendor:
         executable_path: str | None
         def connect_ssh(
-            self, username: str, host: str, command: list[str], port: int | None = None
+            self,
+            username: str | None,
+            host: str,
+            command: list[str],
+            port: int | None = None,
         ) -> ssh.SSHSubprocessConnection: ...
         def spawn_sftp(
-            self, username: str, host: str, port: int | None = None
+            self, username: str | None, host: str, port: int | None = None
         ) -> int: ...
 
     class PLinkSubprocessVendor:
         executable_path: str | None
         def connect_ssh(
-            self, username: str, host: str, command: list[str], port: int | None = None
+            self,
+            username: str | None,
+            host: str,
+            command: list[str],
+            port: int | None = None,
         ) -> ssh.SSHSubprocessConnection: ...
         def spawn_sftp(
-            self, username: str, host: str, port: int | None = None
+            self, username: str | None, host: str, port: int | None = None
         ) -> int: ...
 
     class RusshSSHConnection:
@@ -414,14 +441,14 @@ class ssh:
     class RusshVendor:
         def connect_sftp(
             self,
-            username: str,
+            username: str | None,
             password: str | None,
             host: str,
             port: int | None = None,
         ) -> sftp.SFTPClient: ...
         def connect_ssh(
             self,
-            username: str,
+            username: str | None,
             password: str | None,
             host: str,
             command: list[str],
