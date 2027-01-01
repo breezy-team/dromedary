@@ -329,6 +329,15 @@ type AuthTarget = (
     Option<String>,
 );
 
+/// The host as authentication.conf names it: an IPv6 address without
+/// the URL's brackets.
+fn credential_host(host: &str) -> String {
+    match url::Host::parse(host) {
+        Ok(url::Host::Ipv6(addr)) => addr.to_string(),
+        _ => host.to_string(),
+    }
+}
+
 /// Break a proxy URL down into the parts the credential-lookup path
 /// needs. Returns `(scheme, host, port, embedded_creds, user_hint)`.
 ///
@@ -1060,7 +1069,7 @@ impl HttpClient {
                 first_headers.push(("Authorization".into(), hdr));
             } else if let Some((scheme, token)) = self.tokens.lookup(
                 uri.scheme_str().unwrap_or(""),
-                uri.host().unwrap_or(""),
+                &credential_host(uri.host().unwrap_or("")),
                 uri.port_u16(),
                 Some(uri.path()),
             ) {
@@ -1349,6 +1358,7 @@ impl HttpClient {
             }
             AuthKind::Proxy => proxy_connection_parts(proxy_url),
         };
+        let host = credential_host(&host);
         let host_str = host.as_str();
         let protocol_str = protocol.as_str();
 
