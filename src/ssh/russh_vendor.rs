@@ -118,14 +118,13 @@ impl Session {
             .build()
             .map_err(Error::Io)?;
 
-        let config = Arc::new(russh::client::Config {
-            inactivity_timeout: Some(Duration::from_secs(3600)),
-            preferred: russh::Preferred {
-                key: Cow::Owned(preferred_host_key_algorithms(&recorded)),
-                ..Default::default()
-            },
+        let mut config = russh::client::Config::default();
+        config.inactivity_timeout = Some(Duration::from_secs(3600));
+        config.preferred = russh::Preferred {
+            key: Cow::Owned(preferred_host_key_algorithms(&recorded)),
             ..Default::default()
-        });
+        };
+        let config = Arc::new(config);
         let handler = VerifyingHandler {
             host: params.host.to_string(),
             port: params.port,
@@ -706,13 +705,12 @@ j95cboMxAmoNT9OzGxexAAAAAAECAwQF
     }
 
     fn start_server_with_host_keys(methods: &[russh::MethodKind], host_keys: &[&str]) -> u16 {
-        let config = Arc::new(russh::server::Config {
-            methods: methods.into(),
-            auth_rejection_time: Duration::ZERO,
-            auth_rejection_time_initial: Some(Duration::ZERO),
-            keys: host_keys.iter().map(|k| private_key(k)).collect(),
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.methods = methods.into();
+        config.auth_rejection_time = Duration::ZERO;
+        config.auth_rejection_time_initial = Some(Duration::ZERO);
+        config.keys = host_keys.iter().map(|k| private_key(k)).collect();
+        let config = Arc::new(config);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
