@@ -3,7 +3,7 @@ resolver = "2"
 members = ["_transport_rs"]
 
 [workspace.package]
-version = "0.1.12"
+version = "0.1.13"
 
 [workspace.dependencies]
 nix = "0.32"
